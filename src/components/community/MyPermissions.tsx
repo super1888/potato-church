@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import type {listMyGrants} from '@/src/server/grants';
-import {PermissionState,purposes,purposeLabels,type Purpose} from './Duo';
+import {archivedCardNotice,PermissionState,purposes,purposeLabels,type Purpose} from './Duo';
 import {type Locale,useCommunityWrite,WriteMessage} from './write';
 import css from './paper.module.css';
 
@@ -34,6 +34,7 @@ export function MyPermissions({rows,locale,actor}:{rows:Rows;locale:Locale;actor
     <p>{en?'Each permission applies to one version, one use and one work or card. Withdrawing display hides that line there. Other authors keep their own replies.':'每项授权只对应一个语句版本、使用对象和用途。撤回展示后，该处隐藏这句话；其他作者独立发表的接话仍可阅读。'}</p>
     {rows.length===0?<p>{en?'You have no lines to manage yet.':'目前还没有可管理的语句。'}</p>:<div className={css.grid}>{rows.map(row=><section className={css.card} key={row.versionId+row.objectId}>
       <h3>{row.kind==='duo'?(en?'Duo card':'双人合璧卡'):(en?'Single work':'单作')} · {row.objectId.slice(0,8)}</h3>
+      {row.kind==='duo'&&(row.hostState==='withdrawn'||row.hostState==='moderated')&&<p>{archivedCardNotice(locale,row.hostState)}</p>}
       <blockquote lang={row.locale}>{row.text}</blockquote><p lang={row.locale}>{row.credit}</p>
       <a href={'/'+locale+(row.kind==='duo'?'/duos/'+row.objectId:'/works/'+row.workId+'?version='+row.versionId)}>{en?'Open record':'打开档案'}</a>
       <div className={css.permissions}>{purposes.map(p=>{

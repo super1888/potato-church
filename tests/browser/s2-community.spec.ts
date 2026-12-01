@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {expect,type Page} from '@playwright/test';
-import {evidence,fitsViewport,origin,sendCode,test,verifyCode} from './support';
+import {evidence,fitsViewport,origin,query,sendCode,test,verifyCode} from './support';
 
 async function openDetails(page:Page,label:string) {
   // Use the summary itself so its accessible activation also works on a touch viewport.
@@ -83,14 +83,22 @@ test('two authors arrange selected lines, grant only their own uses and read the
     expect(privatePage.status()).toBe(404);
     expect(await privatePage.text()).not.toContain('河谷来客');
     await expect(page.getByRole('link',{name:'另一位作者的登录授权入口'})).toHaveAttribute('href','/zh/login?returnTo='+encodeURIComponent(preview));
-    await expect(page.getByText('待授本站展示许可',{exact:true})).toHaveCount(3);
+    const candidates=page.getByRole('group',{name:'选择本次公开的语句'});
+    await expect(page.locator('blockquote')).toHaveCount(3);
+    await expect(page.locator('blockquote')).toContainText(['我家叫洋芋。',/山药蛋|lunch-hour/,/山药蛋|lunch-hour/]);
+    await expect(page.getByText('记录人 · 河谷来客',{exact:true})).toBeVisible();
+    await expect(page.getByText('记录人 · 窑边食客',{exact:true})).toHaveCount(2);
+    await expect(page.getByText('待授本卡展示许可',{exact:true})).toHaveCount(3);
+    await expect(candidates.locator('input:disabled')).toHaveCount(3);
     await grantDisplay(page,'zh',0);
     await b.goto(preview.replace('/zh/','/en/'));
     await fitsViewport(b);
     await expect(b.getByRole('checkbox',{name:'Site display',exact:true})).toHaveCount(2);
+    await expect(b.locator('blockquote')).toHaveCount(3);
+    await expect(b.getByText('Waiting for display permission on this card',{exact:true})).toHaveCount(2);
     await grantDisplay(b,'en',0);
     await b.setViewportSize({width:390,height:844});
-    await grantDisplay(b,'en',1);
+    await expect(b.getByRole('checkbox',{name:'Site display',exact:true}).nth(1)).not.toBeChecked();
     await fitsViewport(b);
     await b.screenshot({path:join(evidence,'duo-permissions-390.png'),fullPage:true});
     const uses=b.getByRole('heading',{name:'Permissions for this card'}).locator('..');
@@ -99,7 +107,10 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await page.reload();
     const selection=page.getByRole('group',{name:'选择本次公开的语句'});
     await selection.getByRole('checkbox').nth(0).check();
-    await selection.getByRole('checkbox').nth(2).check();
+    await expect(selection.getByRole('button',{name:'公开选中语句'})).toBeDisabled();
+    await expect(selection.getByRole('checkbox').nth(2)).toBeDisabled();
+    await selection.getByRole('checkbox').nth(1).check();
+    await expect(selection.getByRole('button',{name:'公开选中语句'})).toBeEnabled();
     await selection.getByRole('button',{name:'公开选中语句'}).click();
     await expect(page).toHaveURL(/\/zh\/works\//);
     const publicPath=new URL(page.url()).pathname;
@@ -111,6 +122,9 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await fitsViewport(page);
     await page.screenshot({path:join(evidence,'duo-published-1280.png'),fullPage:true});
 
+    await b.reload();
+    await expect(uses).toContainText('Site displayGranted');
+    await expect(b.getByText('Waiting for display permission on this card',{exact:true})).toHaveCount(1);
     await page.goto('/zh/rights');
     await openDetails(page,'按范围撤回授权');
     await page.getByLabel('撤回范围').selectOption('purpose');
@@ -119,6 +133,11 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await Promise.all([page.waitForEvent('load'),page.getByRole('button',{name:'确认撤回选中授权'}).click()]);
     await b.goto(publicPath);
     await expect(b.getByText('来源已撤回',{exact:true})).toBeVisible();
+    await expect(b.getByRole('heading',{name:'整卡用途许可'}).locator('..')).toContainText('站内展示未获许可');
+    await page.goto(preview);
+    await expect(page.getByText('来源已撤回',{exact:true})).toHaveCount(1);
+    await expect(page.locator('body')).not.toContainText('我家叫洋芋。');
+    await expect(page.getByRole('heading',{name:'整卡用途许可'}).locator('..')).toContainText('站内展示未获许可');
     await openDetails(b,'举报此作品');
     await b.getByLabel('举报原因').fill('请核对此卡已选语句的授权。');
     await b.getByRole('button',{name:'提交举报'}).click();
@@ -135,6 +154,25 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await expect(page).toHaveURL(origin+'/zh?withdrawn=1');
     expect((await request.get(publicPath)).status()).toBe(404);
     expect((await request.get(replies[0])).status()).toBe(200);
+    expect((await request.get(preview)).status()).toBe(404);
+    await b.goto('/en/rights');
+    const archivePath=preview.replace('/zh/','/en/');
+    const recordLink=b.getByRole('link',{name:'Open record',exact:true}).and(b.locator('a[href="'+archivePath+'"]')).first();
+    await expect(recordLink.locator('..')).toContainText('This duo card has been withdrawn.');
+    const [archive]=await Promise.all([
+      b.waitForResponse(response=>response.request().isNavigationRequest()&&response.url()===origin+archivePath),
+      recordLink.click(),
+    ]);
+    expect(archive.status()).toBe(200);
+    await expect(b.getByText('This duo card has been withdrawn.',{exact:true})).toBeVisible();
+    await expect(b.getByRole('group',{name:'Select lines to publish'})).toHaveCount(0);
+    await expect(b.locator('blockquote')).toHaveCount(0);
+    await expect(b.getByRole('checkbox',{name:'Site display',exact:true})).toHaveCount(1);
+    await expect(b.getByRole('checkbox',{name:'Card export',exact:true})).toHaveCount(0);
+    await b.getByRole('checkbox',{name:'Site display',exact:true}).uncheck();
+    await Promise.all([b.waitForEvent('load'),b.getByRole('button',{name:'Confirm',exact:true}).click()]);
+    await expect(b.getByRole('checkbox')).toHaveCount(0);
+    await fitsViewport(b);
   } finally {await friend.close();}
 });
 
@@ -219,4 +257,67 @@ test('a new version keeps the cited original accessible; author controls suppres
     await expect(b.getByRole('status')).toContainText('举报已受理');
     await fitsViewport(b);
   } finally { await friend.close(); }
+});
+
+test('after an independent takedown both authors can open the private permission record from rights', async ({page,browser,watchContext,request}) => {
+  const peer=await browser.newContext({baseURL:origin});
+  watchContext(peer);
+  try {
+    const other=await peer.newPage();
+    for(const authorPage of [page,other]) {
+      await authorPage.goto('/zh/login');
+      await verifyCode(authorPage,await sendCode(authorPage,randomUUID()+'@example.test'));
+    }
+    async function write(authorPage:Page,path:string,body:object,method='POST',conditions:Record<string,string>={}) {
+      const response=await authorPage.request.fetch('/api/v1'+path,{
+        method,data:body,headers:{origin,'Idempotency-Key':randomUUID(),...conditions},
+      });
+      expect(response.ok()).toBe(true);
+      return (await response.json()).data;
+    }
+    const source=await write(page,'/works',{locale:'zh',subject:'试吃笔记',reason:'都有芽眼',conclusion:'月亮也发芽',
+      credit:'试吃甲',displayConsent:true});
+    const reply=await write(other,'/works/'+source.id+'/replies',{locale:'zh',sourceVersionId:source.versionId,
+      text:'我的月亮睡着了',reason:'接的是月亮发芽的原句',credit:'试吃乙',displayConsent:true});
+    const sentenceVersionIds=[source.versionId,reply.versionId];
+    const card=await write(page,'/use-objects',{kind:'duo',sentenceVersionIds});
+    for(const [authorPage,id] of [[page,source.versionId],[other,reply.versionId]] as const) {
+      await write(authorPage,'/grants/'+id+'/'+card.useObjectId+'/display',{state:'granted'},'PUT',{'If-None-Match':'*'});
+    }
+    const objectPath='/api/v1/use-objects/'+card.useObjectId;
+    const object=await page.request.get(objectPath);
+    const published=await write(page,'/use-objects/'+card.useObjectId+'/publications',{
+      versionId:card.versionId,sentenceVersionIds,expectedRevision:(await object.json()).data.revision,
+    });
+    const reviewer=randomUUID();
+    await query('insert into auth.users(id,email) values($1,$2)',[reviewer,reviewer+'@example.test']);
+    await query('insert into public.accounts(id) values($1)',[reviewer]);
+    await query('insert into public.editorial_reviewers(account_id) values($1)',[reviewer]);
+    const proposal=await query("select public.decide_s1_editorial($1,'takedown',$2,$3,$4,$5) as id",
+      [source.ownerId,randomUUID(),published.id,card.versionId,'核查引用关系']);
+    const resolution=await query("select public.resolve_s2_editorial($1,$2,'approved') as state",[reviewer,proposal.rows[0].id]);
+    expect(resolution.rows[0].state).toBe('approved');
+    for(const [authorPage,locale,notice] of [[page,'zh','该双人卡已撤展下线。'],[other,'en','This duo card has been removed from display.']] as const) {
+      const path='/'+locale+'/duos/'+card.useObjectId;
+      await authorPage.goto('/'+locale+'/rights');
+      const link=authorPage.locator('a[href="'+path+'"]');
+      await expect(link.locator('..')).toContainText(notice);
+      const [document]=await Promise.all([
+        authorPage.waitForResponse(r=>r.request().isNavigationRequest()&&r.url()===origin+path),link.click(),
+      ]);
+      expect(document.status()).toBe(200);
+      await expect(authorPage.getByText(notice,{exact:true})).toBeVisible();
+      await expect(authorPage.locator('blockquote')).toHaveCount(0);
+      await expect(authorPage.getByRole('checkbox')).toHaveCount(1);
+      await expect(authorPage.getByRole('checkbox')).toBeChecked();
+      await expect(authorPage.getByRole('button',{name:/公开选中语句|Publish selected lines/})).toHaveCount(0);
+    }
+    expect((await request.get(objectPath)).status()).toBe(404);
+    expect((await request.get('/zh/works/'+published.id)).status()).toBe(404);
+    await page.getByRole('checkbox',{name:'站内展示',exact:true}).uncheck();
+    await Promise.all([page.waitForEvent('load'),page.getByRole('button',{name:'确认变更',exact:true}).click()]);
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await other.reload();
+    await expect(other.getByRole('checkbox')).toBeChecked();
+  } finally {await peer.close();}
 });

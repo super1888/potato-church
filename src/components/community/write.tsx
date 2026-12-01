@@ -28,6 +28,10 @@ export function useCommunityWrite(locale:Locale, actor:string) {
       }
       if(!response.ok) {
         if(response.status<500) pending.current={signature:'',key:''};
+        if(result.error?.code==='RELATED_SENTENCES_REQUIRED') {
+          setMessage(en?'Choose lines connected by a recorded response.':'请选取由接话或引用连接起来的语句。');
+          return;
+        }
         const messages:Record<number,[string,string]>={
           401:['请重新登录后再试。','Sign in again to continue.'],
           403:['你无权替此作者进行该操作。','Only the authorized author can do this.'],

@@ -118,9 +118,21 @@ test('a duo decision reaches the speakers whose lines were published at the time
     sourceVersionId:original.versionId,text:'Mine is ready later',reason:'Cooking times vary',
     locale:'en',credit:'Second author',displayConsent:true,
   })).data!;
-  const versions = [original.versionId!,reply.versionId!];
+  const laterReply = (await mutateCommunity(collaborator,randomUUID(),'reply',original.id,{
+    sourceVersionId:original.versionId,text:'The larger potatoes take an hour',reason:'Size changes the cooking time',
+    locale:'en',credit:'Second author',displayConsent:true,
+  })).data!;
+  // A third speaker replied to the same source, independently of the two people on this card.
+  const neighbor = randomUUID();
+  await pool().query('insert into auth.users(id,email) values($1,$2)',[neighbor,neighbor+'@example.test']);
+  const neighborReply = await mutateCommunity(neighbor,randomUUID(),'reply',original.id,{
+    sourceVersionId:original.versionId,text:'I start at dawn',reason:'I cook for a larger table',
+    locale:'en',credit:'Third author',displayConsent:true,
+  });
+  assert.equal(neighborReply.status,201);
+  const versions = [original.versionId!,reply.versionId!,laterReply.versionId!];
   const duo = (await createDuo(author,randomUUID(),{kind:'duo',sentenceVersionIds:versions})).data!;
-  for (const [speaker,line] of [[author,versions[0]],[collaborator,versions[1]]]) {
+  for (const [speaker,line] of [[author,versions[0]],[collaborator,versions[1]],[collaborator,versions[2]]]) {
     const grant = await setGrant(speaker,randomUUID(),line,duo.id,'display',{state:'granted'},new Headers({'If-None-Match':'*'}));
     assert.equal(grant.status,200);
   }
@@ -132,7 +144,7 @@ test('a duo decision reaches the speakers whose lines were published at the time
     assert.equal(result.status,200);
     return result.data!.id;
   };
-  const card = await publish([versions[0]]);
+  const card = await publish(versions.slice(0,2));
   const propose = async (action:string,reason:string) => {
     const {rows:[proposed]} = await pool().query('select public.decide_s1_editorial($1,$2,$3,$4,$5,$6) as id',
       [editor,action,randomUUID(),card,duo.versionId,reason]);
@@ -149,7 +161,13 @@ test('a duo decision reaches the speakers whose lines were published at the time
   await assert.rejects(approve(stale), /VERSION_CHANGED/);
   const removal = await propose('takedown','Explain the source before republishing this card.');
   await approve(removal);
-  assert.deepEqual((await authorNotices(collaborator)).map(n=>n.id),[removal]);
-  assert.equal((await lodgeRequest(collaborator,randomUUID(),'editorial_review',removal)).status,201);
-  assert.equal((await lodgeRequest(collaborator,randomUUID(),'editorial_review',rewrite)).status,404);
+  for (const speaker of [author,collaborator]) {
+    const notices = (await authorNotices(speaker)).filter(notice=>notice.workId===card);
+    assert.deepEqual(notices.map(notice=>notice.id),[removal,rewrite]);
+    assert.equal((await lodgeRequest(speaker,randomUUID(),'editorial_review',removal)).status,201);
+  }
+  assert.deepEqual(await authorNotices(neighbor),[]);
+  for (const decision of [rewrite,removal]) {
+    assert.equal((await lodgeRequest(neighbor,randomUUID(),'editorial_review',decision)).status,404);
+  }
 });

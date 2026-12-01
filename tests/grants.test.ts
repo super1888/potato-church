@@ -45,9 +45,8 @@ test('per-object and per-sentence consent, anonymous publication subset and with
   const initial=(await getDuo(object,bo))!;
   assert.equal(await getDuoByWork(initial.cardWorkId,null),null);
   assert.equal(initial.parts.length,3);
+  assert.deepEqual(initial.parts.map(part=>[part.text,part.credit]),[[a.line,'阿甲'],[b.line,'阿乙'],[c.line,'阿乙']]);
   for (const part of initial.parts) {
-    assert.equal(part.text,null);
-    assert.equal(part.credit,null);
     assert.equal(part.visibility,'pending');
     for(const permission of Object.values(part.grants))assert.deepEqual(permission,{state:'unset',revision:null});
   }
@@ -59,7 +58,8 @@ test('per-object and per-sentence consent, anonymous publication subset and with
   const current=(await getDuo(object,bo))!;
   assert.equal(current.parts[1].text,b.line);
   assert.equal(current.parts[1].credit,'阿乙');
-  assert.equal(current.parts[2].text,null);
+  assert.equal(current.parts[2].text,c.line);
+  assert.equal(current.parts[2].visibility,'pending');
   assert.deepEqual(current.permissions,{display:false,export:false,ai_submit:false});
   const pub={expectedRevision:current.revision,versionId:current.versionId,sentenceVersionIds:ids};
   assert.equal((await publishDuo(alice,randomUUID(),object,pub)).status,409);
@@ -78,6 +78,8 @@ test('per-object and per-sentence consent, anonymous publication subset and with
   assert.deepEqual(visible.parts.map(p=>[p.position,p.text]),[[1,a.line],[2,b.line]]);
   assert.deepEqual(visible.permissions,{display:true,export:false,ai_submit:false});
   assert.ok(!JSON.stringify(visible).includes(c.versionId));
+  assert.equal((await getDuo(object,bo))?.parts[2].text,c.line);
+  assert.deepEqual((await getDuo(object,bo))?.permissions,{display:true,export:false,ai_submit:false});
   const own=await listMyGrants(bo);
   assert.ok(own.some(row=>row.versionId===c.versionId&&row.objectId===object&&row.grants.display.state==='unset'));
   assert.ok(!own.some(row=>row.versionId===a.versionId));
@@ -88,6 +90,11 @@ test('per-object and per-sentence consent, anonymous publication subset and with
   const partial=(await getDuoByWork(initial.cardWorkId,reader))!;
   assert.equal(partial.parts[1].visibility,'withdrawn');
   assert.equal(partial.parts[1].text,null);
+  const privateAfterWithdrawal=(await getDuo(object,alice))!;
+  assert.deepEqual(privateAfterWithdrawal.permissions,partial.permissions);
+  assert.equal(privateAfterWithdrawal.permissions.display,false);
+  assert.equal(privateAfterWithdrawal.parts[1].text,null);
+  assert.equal(privateAfterWithdrawal.parts[1].credit,null);
   assert.equal(partial.parts[1].credit,null);
   assert.equal(partial.parts[0].text,a.line);
   assert.equal((await getDuo(other,bo))!.parts[1].text,b.line);
@@ -111,6 +118,7 @@ test('per-object and per-sentence consent, anonymous publication subset and with
   assert.equal(retired.visibility,'withdrawn');
   assert.equal(retired.sourceRevised,false);
   assert.equal(retired.text,null);
+  assert.equal((await getDuo(object,bo))?.parts[0].text,null);
   assert.equal((await getWork(b.id))?.conclusion,b.line);
 });
 
@@ -173,3 +181,85 @@ test('a translation receipt and its replay require the original speaker’s gran
   assert.equal((await getReferencedVersion(a.id,tr))?.state,'available');
   assert.deepEqual(await projection(displayKey,'display'),{purpose:'display',permitted:true,publicDisplay:true});
 });
+
+test('publication requires both speakers and a live path through only the selected lines',async()=>{
+  const {a,b,c,ids}=await fixture();
+  // The candidate chain is A -> B1 -> B2. The endpoints alone have no evidence edge.
+  await pool().query('update public.reference_edges set to_version_id=$1 where from_version_id=$2',[b.versionId,c.versionId]);
+  const object=(await create(ids)).data!.id;
+  for (const [actor,line] of [[alice,a],[bo,b],[bo,c]] as const) {
+    assert.equal((await grant(actor,line.versionId,object,'display')).status,200);
+  }
+  const preview=(await getDuo(object,alice))!;
+  const publish=(sentenceVersionIds:string[])=>publishDuo(alice,randomUUID(),object,{
+    versionId:preview.versionId,expectedRevision:preview.revision,sentenceVersionIds,
+  });
+  for (const selection of [[a.versionId],[b.versionId,c.versionId]]) {
+    const rejected=await publish(selection);
+    assert.deepEqual([rejected.status,rejected.code],[422,'TWO_SPEAKERS_REQUIRED']);
+  }
+  const separate=await publish([a.versionId,c.versionId]);
+  assert.deepEqual([separate.status,separate.code],[422,'RELATED_SENTENCES_REQUIRED']);
+  await pool().query("update public.reference_edges set state='withdrawn' where from_version_id=$1",[b.versionId]);
+  const retiredEdge=await publish([a.versionId,b.versionId]);
+  assert.deepEqual([retiredEdge.status,retiredEdge.code],[422,'RELATED_SENTENCES_REQUIRED']);
+  assert.equal(await getDuoByWork(preview.cardWorkId,null),null);
+});
+
+test('all three published-card permissions use the selected pair on both views',async()=>{
+  const {a,b,ids}=await fixture();
+  const object=(await create(ids)).data!.id;
+  for (const [actor,line] of [[alice,a],[bo,b]] as const) {
+    for (const purpose of ['display','export','ai_submit'] as const) {
+      assert.equal((await grant(actor,line.versionId,object,purpose)).status,200);
+    }
+  }
+  const preview=(await getDuo(object,alice))!;
+  assert.deepEqual(preview.permissions,{display:false,export:false,ai_submit:false});
+  const result=await publishDuo(alice,randomUUID(),object,{
+    versionId:preview.versionId,expectedRevision:preview.revision,sentenceVersionIds:[a.versionId,b.versionId],
+  });
+  assert.equal(result.status,200);
+  const permissions=async()=>Promise.all([getDuo(object,alice),getDuoByWork(preview.cardWorkId,null)])
+    .then(cards=>cards.map(card=>card?.permissions));
+  const all={display:true,export:true,ai_submit:true};
+  assert.deepEqual(await permissions(),[all,all]);
+  assert.equal((await grant(bo,b.versionId,object,'export',1,'withdrawn')).status,200);
+  const withoutExport={display:true,export:false,ai_submit:true};
+  assert.deepEqual(await permissions(),[withoutExport,withoutExport]);
+});
+
+for (const state of ['withdrawn','moderated'] as const) {
+  test('a '+state+' card keeps a private grant record for each speaker',async()=>{
+    const {a,b,ids}=await fixture();
+    const object=(await create(ids)).data!.id;
+    for (const [actor,line] of [[alice,a],[bo,b]] as const) await grant(actor,line.versionId,object,'display');
+    const preview=(await getDuo(object,alice))!;
+    const publication={versionId:preview.versionId,expectedRevision:preview.revision,sentenceVersionIds:[a.versionId,b.versionId]};
+    assert.equal((await publishDuo(alice,randomUUID(),object,publication)).status,200);
+    if (state==='withdrawn') {
+      const before=(await getDuoByWork(preview.cardWorkId,null))!;
+      assert.equal((await mutateWork(alice,randomUUID(),{kind:'withdraw',id:preview.cardWorkId,revision:before.workRevision})).status,200);
+    } else await pool().query("update public.works set state='moderated',revision=revision+1 where id=$1",[preview.cardWorkId]);
+
+    assert.equal(await getDuoByWork(preview.cardWorkId,alice),null);
+    for (const stranger of [reader,null]) assert.equal(await getDuo(object,stranger),null);
+    for (const [actor,line] of [[alice,a],[bo,b]] as const) {
+      const archive=await getDuo(object,actor);
+      assert.ok(archive);
+      assert.equal(archive.state,state);
+      assert.equal(archive.published,false);
+      assert.deepEqual(archive.permissions,{display:false,export:false,ai_submit:false});
+      assert.ok(archive.parts.every(part=>part.mine && part.text===null && part.credit===null));
+      assert.equal(archive.parts.find(part=>part.versionId===line.versionId)?.grants.display.state,'granted');
+      const latest=await listMyGrants(actor);
+      assert.equal(latest.find(entry=>entry.objectId===object)?.hostState,state);
+      assert.equal((await grant(actor,line.versionId,object,'ai_submit')).status,409);
+      assert.equal((await grant(actor,line.versionId,object,'display',1,'withdrawn')).status,200);
+      const after=await getDuo(object,actor);
+      assert.equal(after?.parts.find(part=>part.versionId===line.versionId)?.grants.display.state,'withdrawn');
+    }
+    const archived=(await getDuo(object,alice))!;
+    assert.equal((await publishDuo(alice,randomUUID(),object,{...publication,expectedRevision:archived.revision})).status,409);
+  });
+}

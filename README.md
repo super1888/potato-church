@@ -37,7 +37,7 @@
 
 在两个独立的浏览器会话用不同邮箱登录。甲发表一件作品后，将来源页发给乙。乙可接原话、评论、附议、提出有理由的反例或加上自己的话转发。回到甲的来源页可以看到乙的本地词、署名与所接版本。作者在来源页可发表改版，或分别关闭后续接龙与新互动提醒。举报和编辑通知仍可用。
 
-从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。组卡者选定已获展示许可的句段后可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。导出与 AI 的授权状态可在此片检查，实际生成分别排在 S5 和 S3。
+从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。在两人的私有预览中，仍有源站展示许可的候选句会列出原话与署名。组卡者从双方各选至少一句，选句之间有有效引用关系，且每句均获本卡展示许可后，可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。整卡撤回或撤展后，双方仍可从「打开档案」撤回本人的剩余授权。导出与 AI 的授权状态可在此片检查，实际生成分别排在 S5 和 S3。
 
 ### 编辑处置与独立复核
 
@@ -67,7 +67,7 @@ node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
 
 业务、逐句授权、互动、举报和复核表均启用 RLS。迁移没有为普通访问者建立策略。仅授予普通连接角色表级 `SELECT` 时，查询可能成功返回零行；写入也会受 RLS 限制。服务端 `DATABASE_URL` 使用专属的登录角色。按处理器需要授予 `USAGE ON SCHEMA public`、必需表的读写权限及所调用函数的 `EXECUTE`。建作、翻译、编辑提议与独立裁决函数使用 `SECURITY INVOKER`，底层表同样按调用者权限执行。
 
-优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
+优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。组卡及发布会以 `FOR SHARE` 锁定入选的有效引用边，服务端角色在 `reference_edges` 上还需至少一列的 UPDATE 权限以取得行锁。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 

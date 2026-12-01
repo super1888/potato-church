@@ -1,6 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { pool } from './db';
+import { pool, validId } from './db';
+import { getDuoByWork, getGrantResult } from './grant-reads';
+export { validId } from './db';
 
 export type Locale = 'zh' | 'en';
 export type Work = {
@@ -15,9 +17,6 @@ export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusio
 
 export class WorkError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
-}
-export function validId(value: string) {
-  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 }
 export function isObject(input: unknown): input is Record<string, unknown> {
   return input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -125,7 +124,10 @@ type Intent = {
 };
 export type WorkOutcome = {
   status: number; operationId: string;
-  data?: Partial<Work> & { id: string; state?: string; sharePath?: string };
+  data?: Partial<Work> & {
+    id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
+    objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
+  };
   code?: string;
 };
 
@@ -133,16 +135,33 @@ async function outcome(intent: Intent): Promise<WorkOutcome> {
   const operationId = intent.id;
   if (intent.state === 'pending') return { status: 202, operationId };
   if (intent.state === 'failed') return { status: intent.http_status!, operationId, code: intent.error_code! };
-  if (intent.result_ref) return {status:intent.http_status!, operationId, data:intent.result_ref};
+  const ref = intent.result_ref;
+  if (intent.operation === 'set_grant' && ref) {
+    const data = await getGrantResult(intent.account_id,ref.id);
+    return data ? {status:200,operationId,data} : {status:404,operationId,code:'NOT_FOUND'};
+  }
+  if (intent.operation === 'publish_duo' && ref) {
+    const card = await getDuoByWork(ref.id,null);
+    if (!card) return {status:410,operationId,code:'WORK_WITHDRAWN'};
+    // The publication endpoint's precondition follows the use object. Work withdrawal uses the host revision.
+    return {status:200,operationId,data:{
+      id:card.cardWorkId,workId:card.cardWorkId,cardWorkId:card.cardWorkId,useObjectId:card.id,
+      versionId:card.versionId,revision:card.revision,objectRevision:card.revision,
+      workRevision:card.workRevision,permissions:card.permissions,sharePath:ref.sharePath,
+    }};
+  }
+  const authoredWork = intent.operation==='reply' || intent.operation==='version' ||
+    (intent.operation==='reaction' && intent.http_status===201);
+  if (ref && !authoredWork) return {status:intent.http_status!,operationId,data:ref};
   if (intent.operation === 'rights') return {status:201, operationId, data:{id:operationId,state:'received'}};
   if (intent.operation === 'withdraw') {
     const id = intent.result_work_id!;
     const {rows} = await pool().query<{state:string; revision:number}>('select state, revision from public.works where id=$1', [id]);
     return { status: 200, operationId, data: { id, state: rows[0].state, revision: rows[0].revision } };
   }
-  const data = await getWork(intent.result_work_id!);
+  const data = await getWork(ref?.id ?? intent.result_work_id!);
   if (!data) return { status: 410, operationId, code: 'WORK_WITHDRAWN' };
-  return { status: 201, operationId, data: { ...data, sharePath: '/' + data.originalLocale + '/works/' + data.id } };
+  return { status: 201, operationId, data: { ...data, ...(authoredWork ? {workId:data.id} : {}), sharePath: '/' + data.originalLocale + '/works/' + data.id } };
 }
 
 export async function getOperation(account: string, id: string) {
@@ -152,7 +171,7 @@ export async function getOperation(account: string, id: string) {
     from public.operation_intents where id=$1 and account_id=$2`, [id, account]);
   if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
   const current = await outcome(rows[0]);
-  return { operationId: id, state: rows[0].state, status: current.status, result: current.data, code: current.code, retryable: rows[0].retryable };
+  return { operationId: id, operation: rows[0].operation, state: rows[0].state, status: current.status, result: current.data, code: current.code, retryable: rows[0].retryable };
 }
 
 async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {

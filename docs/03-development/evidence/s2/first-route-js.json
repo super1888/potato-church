@@ -1,5 +1,5 @@
 {
-  "buildId": "7u90g8J8ATdi0n9_q7EfD",
+  "buildId": "IHkX8WJyNs2tA_GfmMOyo",
   "browser": "158.0.8127.38",
   "viewport": "1280×800 CSS px",
   "limitBytes": 150000,
@@ -12,20 +12,36 @@
     "202612010006_s2_community.sql",
     "202612010007_s2_publications.sql",
     "202612010008_s2_intents.sql",
-    "202612010009_s2_independent_review.sql"
+    "202612010009_s2_independent_review.sql",
+    "202612010010_s2_duo_publication_repair.sql"
   ],
   "method": "Production next start on loopback. Fresh Chromium context per locale with CDP network cache disabled. All external .js response bodies actually fetched through network idle, summed by Resource Timing encodedBodySize. Inline script text (including hydration) is compressed together using Node gzip as a separate estimate of its share of the HTML. Headers and non-script HTML are excluded. This is a local transfer budget check, not field p75.",
   "measurements": [
     {
       "locale": "zh",
       "externalBytes": 116299,
-      "inlineGzipBytes": 3912,
+      "inlineGzipBytes": 3913,
       "inlineRawBytes": 15093,
-      "totalBytes": 120211,
+      "totalBytes": 120212,
       "files": [
         {
-          "path": "/_next/static/chunks/webpack-2ec4746a4876650e.js",
+          "path": "/_next/static/chunks/main-app-2b0bce390b28c7a5.js",
+          "encodedBytes": 557,
+          "encoding": "identity"
+        },
+        {
+          "path": "/_next/static/chunks/webpack-48905b18a7a99936.js",
           "encodedBytes": 1785,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/527-a8376ad653afd0ca.js",
+          "encodedBytes": 11793,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-6c1eeea6108cb8d7.js",
+          "encodedBytes": 1099,
           "encoding": "gzip"
         },
         {
@@ -36,21 +52,6 @@
         {
           "path": "/_next/static/chunks/4bd1b696-c023c6e3521b1417.js",
           "encodedBytes": 54358,
-          "encoding": "gzip"
-        },
-        {
-          "path": "/_next/static/chunks/main-app-2b0bce390b28c7a5.js",
-          "encodedBytes": 557,
-          "encoding": "identity"
-        },
-        {
-          "path": "/_next/static/chunks/527-a8376ad653afd0ca.js",
-          "encodedBytes": 11793,
-          "encoding": "gzip"
-        },
-        {
-          "path": "/_next/static/chunks/app/%5Blocale%5D/page-6c1eeea6108cb8d7.js",
-          "encodedBytes": 1099,
           "encoding": "gzip"
         }
       ]
@@ -58,13 +59,18 @@
     {
       "locale": "en",
       "externalBytes": 116299,
-      "inlineGzipBytes": 3689,
+      "inlineGzipBytes": 3691,
       "inlineRawBytes": 15455,
-      "totalBytes": 119988,
+      "totalBytes": 119990,
       "files": [
         {
-          "path": "/_next/static/chunks/webpack-2ec4746a4876650e.js",
+          "path": "/_next/static/chunks/webpack-48905b18a7a99936.js",
           "encodedBytes": 1785,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/255-73938ce8a8eac1ad.js",
+          "encodedBytes": 46707,
           "encoding": "gzip"
         },
         {
@@ -78,18 +84,13 @@
           "encoding": "identity"
         },
         {
-          "path": "/_next/static/chunks/527-a8376ad653afd0ca.js",
-          "encodedBytes": 11793,
-          "encoding": "gzip"
-        },
-        {
           "path": "/_next/static/chunks/app/%5Blocale%5D/page-6c1eeea6108cb8d7.js",
           "encodedBytes": 1099,
           "encoding": "gzip"
         },
         {
-          "path": "/_next/static/chunks/255-73938ce8a8eac1ad.js",
-          "encodedBytes": 46707,
+          "path": "/_next/static/chunks/527-a8376ad653afd0ca.js",
+          "encodedBytes": 11793,
           "encoding": "gzip"
         }
       ]

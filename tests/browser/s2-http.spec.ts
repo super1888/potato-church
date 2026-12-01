@@ -96,3 +96,78 @@ test('three OTP accounts exercise intent contention, independent consent, thread
     expect((await request.get('/api/v1/works/'+line.id)).status()).toBe(200);
   } finally {await Promise.all(clients.map(client=>client.dispose()));}
 });
+
+test('operation status URLs and retries follow the current grant, public version and later retirement', async ({page,playwright}) => {
+  const author=page.request;
+  const responder=await playwright.request.newContext({baseURL:origin});
+  try {
+    await Promise.all([signIn(author),signIn(responder)]);
+    const published=await write(author,'POST','/works',{
+      locale:'zh',subject:'洋芋',reason:'两种叫法都来自家乡',conclusion:'名字是另一种食谱',credit:'甲',displayConsent:true,
+    });
+    expect(published.status()).toBe(201);
+    const source=(await published.json()).data;
+    const replyKey=randomUUID();
+    const reply=()=>write(responder,'POST','/works/'+source.id+'/replies',{
+      sourceVersionId:source.versionId,text:'我家叫山药蛋',reason:'同一种作物的本地叫法',locale:'zh',credit:'乙',displayConsent:true,
+    },{},replyKey);
+    const firstReply=await reply();
+    expect(firstReply.status()).toBe(201);
+    const line=await firstReply.json();
+    const versions=[source.versionId,line.data.versionId];
+    const created=await write(author,'POST','/use-objects',{kind:'duo',sentenceVersionIds:versions});
+    expect(created.status()).toBe(201);
+    const card=(await created.json()).data;
+    const path='/use-objects/'+card.useObjectId;
+    const consentPath='/grants/'+line.data.versionId+'/'+card.useObjectId+'/display';
+    const createOnly={'If-None-Match':'*'};
+    const grantKey=randomUUID();
+    const consent=()=>write(responder,'PUT',consentPath,{state:'granted'},createOnly,grantKey);
+    expect((await write(author,'PUT','/grants/'+source.versionId+'/'+card.useObjectId+'/display',{state:'granted'},createOnly)).status()).toBe(200);
+    const grant=await (await consent()).json();
+    const {data:preview}=await (await author.get('/api/v1'+path)).json();
+    const publicationKey=randomUUID();
+    const publish=()=>write(author,'POST',path+'/publications',{
+      versionId:card.versionId,expectedRevision:preview.revision,sentenceVersionIds:versions,
+    },{},publicationKey);
+    const released=await publish();
+    expect(released.status()).toBe(200);
+    const publication=await released.json();
+    const withdraw=await write(responder,'PUT',consentPath,{state:'withdrawn',expectedRevision:grant.data.revision});
+    expect(withdraw.status()).toBe(200);
+
+    const grantStatus=await responder.get(grant.statusUrl);
+    expect(grantStatus.status()).toBe(200);
+    const grantResult=(await grantStatus.json()).data.result;
+    expect(grantResult).toMatchObject({state:'withdrawn',revision:2,projection:{permitted:false,publicDisplay:false}});
+    expect((await (await consent()).json()).data).toEqual(grantResult);
+    expect((await author.get(grant.statusUrl)).status()).toBe(404);
+
+    const {data:currentCard}=await (await author.get('/api/v1/works/'+card.cardWorkId)).json();
+    const cardStatus=await author.get(publication.statusUrl);
+    const cardResult=(await cardStatus.json()).data.result;
+    expect(cardResult).toMatchObject({revision:currentCard.objectRevision,workRevision:currentCard.revision,permissions:{display:false}});
+    expect((await (await publish()).json()).data).toEqual(cardResult);
+    const edits=await write(responder,'POST','/works/'+line.data.id+'/versions',{
+      expectedRevision:line.data.revision,locale:'en',text:'A name from home',reason:'Another village name',credit:'B',displayConsent:true,
+    });
+    expect(edits.status()).toBe(201);
+    const edited=await edits.json();
+    const replyStatus=await responder.get(line.statusUrl);
+    expect(replyStatus.status()).toBe(200);
+    const result=(await replyStatus.json()).data.result;
+    expect(result).toMatchObject({versionId:edited.data.versionId,revision:edited.data.revision,credit:'B',conclusion:'A name from home'});
+    expect((await (await reply()).json()).data).toEqual(result);
+
+    expect((await write(responder,'POST','/works/'+line.data.id+'/withdrawals',{}, {'If-Match':'"'+edited.data.revision+'"'})).status()).toBe(200);
+    expect((await write(author,'POST','/works/'+card.cardWorkId+'/withdrawals',{}, {'If-Match':'"'+currentCard.revision+'"'})).status()).toBe(200);
+    for (const request of [responder.get(line.statusUrl),responder.get(edited.statusUrl),author.get(publication.statusUrl),reply(),publish()]) {
+      const response=await request;
+      expect(response.status()).toBe(410);
+      const body=await response.json();
+      expect(body.error.code).toBe('WORK_WITHDRAWN');
+      expect(body.data?.result).toBeUndefined();
+      expect(JSON.stringify(body)).not.toMatch(/我家叫山药蛋|A name from home|名字是另一种食谱/);
+    }
+  } finally { await responder.dispose(); }
+});
