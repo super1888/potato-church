@@ -17,4 +17,4 @@
 
 「爱吃土豆的人心地善良」是豆门的待人约定。送礼无需回报，接话无需交换私人联系方式，赴约者随时可以无责离开。
 
-[01 需求总入口](docs/01-requirements.md) · [灵感与样例附录](docs/ideas.md)
+[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [灵感与样例附录](docs/ideas.md)
