@@ -88,7 +88,8 @@ export default async function AtlasPage({params, searchParams}: PageProps) {
             </div>
           </article>
         </div>
-        <div className="atlas-create-row"><a href={base + '/compose'} className="atlas-primary"><span aria-hidden="true">✎</span>{t('compose')}<span aria-hidden="true">↗</span></a></div>
+        <div className="atlas-create-row"><a href={base + '/compose'} className="atlas-primary"><span aria-hidden="true">✎</span>{t('compose')}<span aria-hidden="true">↗</span></a>
+          <a href={base + '/shrine'}>{t('shrine')} <span aria-hidden="true">↗</span></a></div>
         <section id="collection" className="atlas-directory" aria-labelledby="directory-title">
           <div className="directory-heading"><h2 id="directory-title">{t('collection')}</h2><span aria-hidden="true">{String(exhibits.length).padStart(2,'0')}</span></div>
           <form method="get" action={base}><input type="hidden" name="from" value="index"/><div className="directory-grid">{exhibits.map(work => <button key={work.id} type="submit" name="eye" value={work.id}

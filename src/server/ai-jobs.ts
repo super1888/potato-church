@@ -3,10 +3,12 @@ import {pool,validId} from './db';
 import {claimIntent,outcome,WorkError,type Intent,type Locale,type WorkOutcome} from './works';
 import {intentDigest} from './s2-intents';
 import {readInscriptionInputs,storeInscription} from './ai-card';
-import {completeInscription,prepareCompletion,providerTimeoutMs,type ProviderResult} from './ai-provider';
+import {boundedCompletion,completeInscription,prepareCompletion,privateDetail,providerTimeoutMs,type ProviderResult} from './ai-provider';
+import {readShrineInput,storeShrineAnswer,type ShrineMode} from './shrine';
+import {MissingConditions,planShrine,shrineAnswer,shrineMessages} from './shrine-generation';
 import type {BudgetConfig} from './ai-budget-admin';
 
-type Job = {locale:Locale;useObjectId:string;sentenceVersionIds:string[]};
+type Job = {mode:'duo_inscription'|ShrineMode;locale:Locale;useObjectId:string;sentenceVersionIds:string[]};
 type InputGrants = {versionId:string;grantRevision:number}[];
 type Reservation = {
   operation_id:string; account_id:string; day:string; config_revision:number; model_id:string;
@@ -18,11 +20,11 @@ type Options = {transport?:typeof fetch;beforeDispatch?:()=>Promise<void>;schedu
 function parseJob(body:Record<string,unknown>):Job {
   const {mode,locale,useObjectId,sentenceVersionIds}=body;
   if (Object.keys(body).some(k=>!['mode','locale','useObjectId','sentenceVersionIds'].includes(k)) ||
-    mode!=='duo_inscription' || (locale!=='zh' && locale!=='en') || typeof useObjectId!=='string' ||
-    !validId(useObjectId) || !Array.isArray(sentenceVersionIds) || sentenceVersionIds.length<2 ||
+    !['duo_inscription','response','translation','recipe','fact'].includes(String(mode)) || (locale!=='zh' && locale!=='en') || typeof useObjectId!=='string' ||
+    !validId(useObjectId) || !Array.isArray(sentenceVersionIds) || (mode==='duo_inscription'?sentenceVersionIds.length<2:sentenceVersionIds.length!==1) ||
     !sentenceVersionIds.every(id=>typeof id==='string' && validId(id)) ||
     new Set(sentenceVersionIds.map(id=>id.toLowerCase())).size!==sentenceVersionIds.length) throw new WorkError(422,'INVALID_AI_REQUEST');
-  return {locale,useObjectId:useObjectId.toLowerCase(),sentenceVersionIds:sentenceVersionIds.map(id=>id.toLowerCase())};
+  return {mode:mode as Job['mode'],locale,useObjectId:useObjectId.toLowerCase(),sentenceVersionIds:sentenceVersionIds.map(id=>id.toLowerCase())};
 }
 async function transaction<T>(fn:(db:PoolClient)=>Promise<T>):Promise<T> {
   const db=await pool().connect();
@@ -54,16 +56,36 @@ class DailyLimit extends WorkError {
 }
 async function failed(db:PoolClient,id:string,error:WorkError) {
   return (await db.query<Intent>(`update public.operation_intents set state='failed',http_status=$2,error_code=$3,
-    reset_at=$4 where id=$1 returning *`,[id,error.status,error.code,error instanceof DailyLimit?error.resetAt:null])).rows[0];
+    reset_at=$4,missing_fields=$5 where id=$1 returning *`,[id,error.status,error.code,error instanceof DailyLimit?error.resetAt:null,
+      error instanceof MissingConditions?error.missing:null])).rows[0];
 }
 async function lockIntent(db:PoolClient,id:string) {
   return (await db.query<Intent>('select *,lease_until<=clock_timestamp() as lease_expired from public.operation_intents where id=$1 for update',[id])).rows[0];
 }
+async function materials(db:PoolClient,actor:string,job:Job) {
+  if(job.mode==='duo_inscription') {
+    const lines=await readInscriptionInputs(db,actor,job.useObjectId,job.sentenceVersionIds);
+    return {lines,plan:null};
+  }
+  const input=await readShrineInput(db,actor,job.useObjectId,job.sentenceVersionIds[0]);
+  if(input.mode!==job.mode) throw new WorkError(422,'INVALID_AI_REQUEST');
+  const plan=await planShrine(db,input,job.locale);
+  for(const field of plan.mode==='recipe'?[plan.conditions.ingredients,plan.conditions.equipment]:
+    plan.mode==='response'||plan.mode==='translation'?[plan.question]:[]) {
+    if(privateDetail(field)) throw new WorkError(422,'AI_INPUT_PRIVATE');
+  }
+  return {lines:[input],plan};
+}
+function prompt(material:Awaited<ReturnType<typeof materials>>,locale:Locale,model:string,maxInput:number,maxOutput:number) {
+  return material.plan ? boundedCompletion(shrineMessages(material.plan,locale),model,maxInput,maxOutput)
+    : prepareCompletion(locale,material.lines,model,maxInput,maxOutput);
+}
+
 async function reserve(db:PoolClient,intent:Intent,job:Job) {
   if (await held(db,intent.id)) return; // Recover a committed, still-undispatched reservation after a lease takeover.
-  const lines=await readInscriptionInputs(db,intent.account_id,job.useObjectId,job.sentenceVersionIds);
+  const material=await materials(db,intent.account_id,job);
   const c=await config(db);
-  prepareCompletion(job.locale,lines,c.model_id,c.max_input_tokens,c.max_output_tokens);
+  prompt(material,job.locale,c.model_id,c.max_input_tokens,c.max_output_tokens);
   const {rows:[{day}]}=await db.query<{day:string}>("select (clock_timestamp() at time zone 'UTC')::date::text as day");
   await db.query(`insert into public.account_ai_day(account_id,budget_day) values($1,$2) on conflict do nothing`,
     [intent.account_id,day]);
@@ -89,7 +111,7 @@ async function reserve(db:PoolClient,intent:Intent,job:Job) {
     max_input_tokens,max_output_tokens,input_price,output_price,reserved_tokens,reserved_cost_micros,input_grants)
     values($1,$2,$3,'reserved',$4,$5,$6,$7,$8,$9,$10,$11,$12)`,[intent.id,intent.account_id,day,c.revision,c.model_id,
     c.max_input_tokens,c.max_output_tokens,c.input_price_micros_per_million,c.output_price_micros_per_million,
-    tokens,micros,JSON.stringify(snapshot(lines))]);
+    tokens,micros,JSON.stringify(snapshot(material.lines))]);
 }
 
 type Bill = Extract<ProviderResult,{kind:'completed'}>;
@@ -106,18 +128,19 @@ async function closeReservation(db:PoolClient,r:Reservation,bill?:Bill) {
     where operation_id=$1`,[r.operation_id,bill?'settled':'released',bill?.input??null,bill?.output??null,bill?micros:null,bill?.reference??null]);
 }
 
-type NextDispatch = {receipt:Intent}|{request:ReturnType<typeof prepareCompletion>;reservation:Reservation};
+type NextDispatch = {receipt:Intent}|{request:ReturnType<typeof prepareCompletion>;reservation:Reservation;material:Awaited<ReturnType<typeof materials>>};
 async function authorizeDispatch(db:PoolClient,claim:Intent,job:Job):Promise<NextDispatch> {
   const locked=await lockIntent(db,claim.id);
   if (locked.state!=='pending' || locked.execution_generation!==claim.execution_generation) return {receipt:locked};
   const r=await held(db,claim.id);
   try {
-    const lines=await readInscriptionInputs(db,claim.account_id,job.useObjectId,job.sentenceVersionIds);
+    const material=await materials(db,claim.account_id,job);
+    const {lines}=material;
     const c=await config(db);
     if (c.revision!==r.config_revision) throw new WorkError(503,'AI_BUDGET_CHANGED');
     if (lines.some((line,i)=>line.versionId!==r.input_grants[i]?.versionId || line.grantRevision!==r.input_grants[i]?.grantRevision))
       throw new WorkError(409,'AI_CONSENT_CHANGED');
-    const request=prepareCompletion(job.locale,lines,r.model_id,r.max_input_tokens,r.max_output_tokens);
+    const request=prompt(material,job.locale,r.model_id,r.max_input_tokens,r.max_output_tokens);
     // Commit this marker under the source/grant locks before crossing the provider boundary.
     // An expired lease, process death or lost response can never authorize a second dispatch.
     await db.query("update public.ai_reservations set state='dispatched' where operation_id=$1",[claim.id]);
@@ -125,7 +148,7 @@ async function authorizeDispatch(db:PoolClient,claim:Intent,job:Job):Promise<Nex
     // read model conservatively reports reconciliation if the dispatching process disappeared.
     await db.query(`update public.operation_intents set state='dispatching',
       lease_until=clock_timestamp()+$2::int*interval '1 millisecond' where id=$1`,[claim.id,providerTimeoutMs+10_000]);
-    return {request,reservation:r};
+    return {request,reservation:r,material};
   } catch(error) {
     if (!(error instanceof WorkError)) throw error;
     await closeReservation(db,r);
@@ -133,7 +156,7 @@ async function authorizeDispatch(db:PoolClient,claim:Intent,job:Job):Promise<Nex
   }
 }
 
-async function finish(db:PoolClient,r:Reservation,job:Job,result:ProviderResult):Promise<Intent> {
+async function finish(db:PoolClient,r:Reservation,job:Job,result:ProviderResult, sent:Awaited<ReturnType<typeof materials>>):Promise<Intent> {
   const locked=await lockIntent(db,r.operation_id);
   if (locked.state!=='dispatching') return locked;
   const exceeded=result.kind==='completed' && (result.input>r.max_input_tokens || result.output>r.max_output_tokens);
@@ -155,10 +178,17 @@ async function finish(db:PoolClient,r:Reservation,job:Job,result:ProviderResult)
   await db.query('savepoint ai_version');
   try {
     if (!result.text) throw new WorkError(422,'AI_OUTPUT_REJECTED');
-    const lines=await readInscriptionInputs(db,r.account_id,job.useObjectId,job.sentenceVersionIds);
+    const {lines,plan}=await materials(db,r.account_id,job);
     if (lines.some((line,i)=>line.grantRevision!==r.input_grants[i]?.grantRevision || line.versionId!==r.input_grants[i]?.versionId))
       throw new WorkError(409,'AI_CONSENT_CHANGED');
-    versionId=await storeInscription(db,job.useObjectId,job.locale,result.text,r.input_grants);
+    if(plan && sent.plan) {
+      // A source edit or retirement while the model was running invalidates its selection.
+      if(plan.mode==='fact' && JSON.stringify(plan)!==JSON.stringify(sent.plan)) throw new WorkError(422,'AI_SOURCE_UNAVAILABLE');
+      const body=shrineAnswer(plan,result.text,job.locale);
+      versionId=await storeShrineAnswer(db,job.useObjectId,job.locale,plan.mode,body,r.input_grants[0]);
+    } else {
+      versionId=await storeInscription(db,job.useObjectId,job.locale,result.text,r.input_grants);
+    }
   } catch(cause) {
     if (!(cause instanceof WorkError)) throw cause;
     await db.query('rollback to savepoint ai_version');
@@ -168,7 +198,7 @@ async function finish(db:PoolClient,r:Reservation,job:Job,result:ProviderResult)
   await closeReservation(db,r,result);
   if (error) return failed(db,r.operation_id,error);
   return (await db.query<Intent>(`update public.operation_intents set state='succeeded',http_status=201,result_ref=$2
-    where id=$1 returning *`,[r.operation_id,{id:versionId,useObjectId:job.useObjectId}])).rows[0];
+    where id=$1 returning *`,[r.operation_id,{id:versionId,useObjectId:job.useObjectId,mode:job.mode}])).rows[0];
 }
 
 export async function requestInscription(actor:string,key:string|null,body:Record<string,unknown>,options:Options={}):Promise<WorkOutcome> {
@@ -194,7 +224,7 @@ export async function requestInscription(actor:string,key:string|null,body:Recor
     const next=await transaction(db=>authorizeDispatch(db,claim,job));
     if ('receipt' in next) return next.receipt;
     const result=await completeInscription(next.request,options.transport);
-    return transaction(db=>finish(db,next.reservation,job,result));
+    return transaction(db=>finish(db,next.reservation,job,result,next.material));
   }
   if (options.schedule) {
     options.schedule(async()=>{await dispatch();});

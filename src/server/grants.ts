@@ -47,7 +47,7 @@ export function grantPrecondition(headers:Headers, expected:unknown): number|'cr
 }
 
 // Only paths inside the proposed selection count. Hold its active evidence edges through commit.
-async function requireConnectedSentences(db:PoolClient, ids:string[]) {
+export async function requireConnectedSentences(db:PoolClient, ids:string[]) {
   const connected=await db.query(`with recursive edges as (
     select from_version_id a,to_version_id b from public.reference_edges
     where state='active' and from_version_id=any($1) and to_version_id=any($1)
@@ -158,6 +158,7 @@ export async function publishDuo(actor:string,key:string|null,objectId:string,bo
 function membership(joinedVersion:string) {
   // A single includes its historical versions and translations. A duo includes only its enumerated parts.
   return `((u.kind='single' and u.host_work_id=${joinedVersion}.work_id) or
+    (u.kind='shrine' and ${joinedVersion}.work_id=host.id and ${joinedVersion}.content_kind<>'shrine') or
     (u.kind='duo' and exists(select 1 from public.work_parts p where p.container_version_id=host.current_version_id
       and p.sentence_version_id=${joinedVersion}.id)) or
     (u.kind='duo' and ${joinedVersion}.is_ai and ${joinedVersion}.work_id=host.id and
@@ -174,13 +175,14 @@ async function writeGrant(db:PoolClient,actor:string,versionId:string,objectId:s
     where v.id=$1 and ${membership('v')}`,[versionId,objectId,actor]);
   if (!rows.length) throw new WorkError(404,'NOT_FOUND');
   const target=rows[0];
+  if (target.kind==='shrine' && target.owner_id!==actor) throw new WorkError(404,'NOT_FOUND');
   if (!target.participant && (target.state==='private' || (target.kind==='duo' && target.state!=='published'))) {
     throw new WorkError(404,'NOT_FOUND');
   }
   if (target.is_ai) {
-    if (target.owner_id!==actor || target.kind!=='duo' || purpose==='ai_submit') throw new WorkError(403,'OWNER_REQUIRED');
+    if (target.owner_id!==actor || !['duo','shrine'].includes(target.kind) || purpose==='ai_submit') throw new WorkError(403,'OWNER_REQUIRED');
   } else if (target.author_id!==actor) throw new WorkError(403,'SPEAKER_REQUIRED');
-  if (state==='granted' && ((!target.is_ai && target.source_state!=='published') || !['private','published'].includes(target.state))) {
+  if (state==='granted' && ((target.kind!=='shrine' && !target.is_ai && target.source_state!=='published') || !['private','published'].includes(target.state))) {
     throw new WorkError(409,'SOURCE_UNAVAILABLE');
   }
   const params=[target.author_id,versionId,objectId,purpose,state];

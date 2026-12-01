@@ -103,7 +103,17 @@ test('0009 published selections upgrade without losing history, residual grants 
     // Upgrade a populated 0010 archive, including one repaired and republished card.
     const beforeS3=await history();
     const visibleBefore=await getDuoByWork(single.id,null);
-    for(const file of migrations.filter(file=>file>='202612010011')) await db.query(sql(file));
+    for(const file of migrations.filter(file=>file>='202612010011'&&file<'202612010014')) await db.query(sql(file));
+    // Exercise the nullable hosted GoTrue token columns that the smaller local identity table omits.
+    await db.query('alter table auth.users add column confirmation_token varchar, add column recovery_token text, add column email_change text');
+    const official='71d03000-0000-4000-9000-000000000001';
+    await db.query("update auth.users set recovery_token='retain-existing' where id=$1",[official]);
+    const published0013=await getDuoByWork(single.id,null);
+    for(const file of migrations.filter(file=>file>='202612010014')) await db.query(sql(file));
+    assert.deepEqual(await getDuoByWork(single.id,null),published0013);
+    const tokens=(id:string)=>db.query('select confirmation_token,recovery_token,email_change from auth.users where id=$1',[id]);
+    assert.deepEqual((await tokens(official)).rows,[{confirmation_token:'',recovery_token:'retain-existing',email_change:''}]);
+    assert.deepEqual((await tokens(a)).rows,[{confirmation_token:null,recovery_token:null,email_change:null}]);
     const afterS3=await history();
     for(const [index,before] of beforeS3.entries()) {
       // A later migration may add nullable columns to an old table. Compare every pre-existing field.

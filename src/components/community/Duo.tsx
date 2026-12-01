@@ -92,7 +92,7 @@ export function Duo({card,locale,actor,preview}:{card:Card;locale:Locale;actor:s
       <h2>{part.isAi?(en?'Potato God inscription':'土豆神题跋'):part.position===1?(en?'Original line':'出题原句'):(en?'Reply':'接话原句')}</h2>
       {part.isAi&&<strong className={css.aiStamp}>{en?'AI-generated':'AI 生成'}</strong>}
       {part.text!==null&&<><blockquote lang={part.locale}>{part.text}</blockquote>
-        <p>{part.isAi?(en?'Official AI role':'官方 AI 角色'):(en?'Recorded by':'记录人')} · <span lang={part.locale}>{part.credit}</span></p></>}
+        <p>{part.isAi?(en?'Official AI role':'官方 AI 角色'):(en?'Recorded by':'记录人')} · <span lang={part.isAi?'zh':part.locale}>{part.credit}</span></p></>}
       {part.visibility==='pending'&&<p>{en?'Waiting for display permission on this card':'待授本卡展示许可'}</p>}
       {part.visibility==='withdrawn'&&!archiveNotice&&<p>{en?'Source withdrawn':'来源已撤回'}</p>}
       {!part.isAi&&<div className={css.row}><a href={'/'+locale+'/works/'+part.workId+'?version='+part.versionId}>{en?'Read source version':'查看来源版本'}</a>

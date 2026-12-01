@@ -1,3 +1,4 @@
+import {getShrine} from './shrine';
 import {pool, validId} from './db';
 import type {Locale} from './works';
 
@@ -82,7 +83,7 @@ export function duoPartQuery(containers:string) {
 }
 export const duoRows=duoPartQuery('host.current_version_id');
 
-function grantMap(grants:Partial<GrantMap>):GrantMap {
+export function grantMap(grants:Partial<GrantMap>):GrantMap {
   const unset:Grant = {state:'unset',revision:null};
   return {display:grants.display ?? unset, export:grants.export ?? unset, ai_submit:grants.ai_submit ?? unset};
 }
@@ -127,7 +128,7 @@ async function readDuo(id:string, actor:string|null, byWork:boolean):Promise<Duo
 export const getDuo = (objectId:string, viewer:string|null) => readDuo(objectId,viewer,false);
 export const getDuoByWork = (workId:string, viewer:string|null) => readDuo(workId,viewer,true);
 
-export type MyGrantRow = {versionId:string;workId:string;objectId:string;hostWorkId:string;hostState:HostState;kind:'single'|'duo';
+export type MyGrantRow = {versionId:string;workId:string;objectId:string;hostWorkId:string;hostState:HostState;kind:'single'|'duo'|'shrine';
   locale:Locale;credit:string;text:string;grants:GrantMap};
 export async function listMyGrants(actor:string):Promise<MyGrantRow[]> {
   const {rows}=await pool().query<Omit<MyGrantRow,'grants'>&{grants:Partial<GrantMap>}>(`
@@ -135,7 +136,7 @@ export async function listMyGrants(actor:string):Promise<MyGrantRow[]> {
       host.state as "hostState",u.kind,v.locale,v.credit,${sentenceText} as text,${grantColumns}
     from public.content_versions v
     join lateral (
-      select own.* from public.use_objects own where own.host_work_id=v.work_id and own.kind='single'
+      select own.* from public.use_objects own where own.host_work_id=v.work_id and (own.kind='single' or (own.kind='shrine' and v.content_kind='shrine_question'))
       union all
       select duo.* from public.work_parts part
         join public.content_versions container on container.id=part.container_version_id
@@ -174,9 +175,21 @@ export async function getGrantResult(actor:string,grantId:string) {
     from public.sentence_grants g join public.use_objects u on u.id=g.use_object_id
     join public.content_versions v on v.id=g.sentence_version_id join public.works src on src.id=v.work_id
     join public.works h on h.id=u.host_work_id ${inscriptionDependencies}
-    where g.id=$1 and (g.speaker_id=$2 or (v.is_ai and u.kind='duo' and u.owner_id=$2))`,[grantId,actor]);
+    where g.id=$1 and (g.speaker_id=$2 or (v.is_ai and u.kind in ('duo','shrine') and u.owner_id=$2))`,[grantId,actor]);
   const row=current.rows[0];
   if (!row) return null;
+  if (row.kind==='shrine') {
+    const shrine=await getShrine(row.useObjectId,actor);
+    const part=shrine?.parts.find(p=>p.versionId===row.versionId);
+    if(!shrine||!part) return null;
+    const currentGrant=part.grants[row.purpose];
+    if(currentGrant.revision===null) return null;
+    const permitted=row.purpose==='display'?part.displayAllowed:row.purpose==='export'?part.exportAllowed:
+      !part.isAi&&part.live&&currentGrant.state==='granted';
+    return {id:row.id,versionId:row.versionId,useObjectId:row.useObjectId,purpose:row.purpose,
+      state:currentGrant.state,revision:currentGrant.revision,
+      projection:{purpose:row.purpose,permitted,publicDisplay:row.purpose==='display'&&permitted&&part.selected&&shrine.state==='published'}};
+  }
   const permitted=row.state==='granted' && ['private','published'].includes(row.host_state) &&
     (row.is_ai ? row.inputs_permit : row.original_permits_purpose && row.source_state==='published' && (row.kind==='single' || row.source_display));
   const projection={purpose:row.purpose,permitted,publicDisplay:row.purpose==='display' && permitted && row.host_state==='published'

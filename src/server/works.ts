@@ -3,6 +3,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool, validId } from './db';
 import { readInscriptionResult } from './ai-card';
+import { getShrineByWork, readShrineResult } from './shrine';
 import { getDuoByWork, getGrantResult } from './grant-reads';
 export { validId } from './db';
 
@@ -123,16 +124,16 @@ export async function listWorks(locale: string, limit: number, token?: string) {
 type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'withdraw'; id: string; revision: number | null };
 export type Intent = {
   id: string; account_id: string; operation: string; digest: string;
-  lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; execution_generation: number;
+  lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; missing_fields?:string[]|null; execution_generation: number;
   http_status: number | null; error_code: string | null; result_work_id: string | null; result_ref: WorkOutcome['data'] | null;
 };
 export type WorkOutcome = {
   status: number; operationId: string;
   data?: Partial<Work> & {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
-    objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
+    mode?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
   };
-  code?: string; resetAt?:string;
+  code?: string; resetAt?:string; missingFields?:string[];
 };
 
 function receiptState(intent:Intent) {
@@ -147,15 +148,24 @@ export async function outcome(intent: Intent): Promise<WorkOutcome> {
     ? {status:202,operationId,data:{id:operationId,state:'pending'}} : {status:202,operationId};
   if (state === 'reconciling') return {status:202,operationId,data:{id:operationId,state:'reconciling'}};
   if (intent.state === 'failed') return {status:intent.http_status!,operationId,code:intent.error_code!,
+    ...(intent.missing_fields ? {missingFields:intent.missing_fields} : {}),
     ...(intent.reset_at ? {resetAt:intent.reset_at.toISOString()} : {})};
   const ref = intent.result_ref;
   if (intent.operation==='ai_request' && ref?.useObjectId) {
-    const data=await readInscriptionResult(intent.account_id,ref.useObjectId,ref.id);
+    const data=ref.mode && ref.mode!=='duo_inscription'
+      ? await readShrineResult(intent.account_id,ref.useObjectId,ref.id)
+      : await readInscriptionResult(intent.account_id,ref.useObjectId,ref.id);
     return data ? {status:201,operationId,data} : {status:410,operationId,code:'WORK_WITHDRAWN'};
   }
   if (intent.operation === 'set_grant' && ref) {
     const data = await getGrantResult(intent.account_id,ref.id);
     return data ? {status:200,operationId,data} : {status:404,operationId,code:'NOT_FOUND'};
+  }
+  if (intent.operation==='publish_shrine' && ref) {
+    const shrine=await getShrineByWork(ref.id);
+    return shrine?{status:200,operationId,data:{id:ref.id,workId:ref.id,useObjectId:shrine.id,
+      versionId:shrine.versionId,revision:shrine.revision,workRevision:shrine.workRevision,sharePath:ref.sharePath}}:
+      {status:410,operationId,code:'WORK_WITHDRAWN'};
   }
   if (intent.operation === 'publish_duo' && ref) {
     const card = await getDuoByWork(ref.id,null);
@@ -189,7 +199,7 @@ export async function getOperation(account: string, id: string) {
     from public.operation_intents where id=$1 and account_id=$2`, [id, account]);
   if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
   const current = await outcome(rows[0]);
-  return { operationId: id, operation: rows[0].operation, state: receiptState(rows[0]), status: current.status, result: current.data, code: current.code, resetAt:current.resetAt, retryable: rows[0].retryable };
+  return { operationId: id, operation: rows[0].operation, state: receiptState(rows[0]), status: current.status, result: current.data, code: current.code, resetAt:current.resetAt, missingFields:current.missingFields, retryable: rows[0].retryable };
 }
 
 async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {
@@ -232,7 +242,8 @@ export async function mutateWork(account: string, key: string | null, action: Ac
       left join public.publications p on u.kind='duo' and p.use_object_id=u.id
       where w.id=$1`, [action.id, account]);
     if (!target?.owned) {
-      if (target?.public_duo || (target?.kind==='single' && await getWork(action.id))) throw new WorkError(403, 'OWNER_REQUIRED');
+      if (target?.public_duo || (target?.kind==='single' && await getWork(action.id)) ||
+          (target?.kind==='shrine' && await getShrineByWork(action.id))) throw new WorkError(403, 'OWNER_REQUIRED');
       throw new WorkError(404, 'NOT_FOUND');
     }
   }

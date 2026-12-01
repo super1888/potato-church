@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
 import {expect,test,type Page} from '@playwright/test';
-import {evidence,fitsViewport,origin,query,sendCode,verifyCode} from './support';
+import {requestInscription} from '../../src/server/ai-jobs';
+import {localAiTransport} from '../../src/server/ai-provider';
+import {fitsViewport,origin,query,sendCode,verifyCode} from './support';
 
 async function write(page:Page,path:string,body:object,method='POST',headers:Record<string,string>={}) {
   const response=await page.request.fetch('/api/v1'+path,{method,data:body,headers:{origin,'Idempotency-Key':randomUUID(),...headers}});
@@ -98,8 +99,9 @@ test('two authors grant AI submission, stage and publish a marked inscription an
     await expect(page.getByText('记录人 · 河谷甲',{exact:true})).toBeVisible();
     await expect(page.getByText('记录人 · Kitchen B',{exact:true})).toBeVisible();
     await expect(page.getByText('AI 生成',{exact:true})).toBeVisible();
+    await expect(page.getByText('土豆神',{exact:true})).toHaveAttribute('lang','zh');
     await fitsViewport(page);
-    await page.screenshot({path:join(evidence,'duo-inscription-1280.png'),fullPage:true});
+    await page.screenshot({path:test.info().outputPath('duo-inscription-1280.png'),fullPage:true});
     const en=await request.get(publicPath.replace('/zh/','/en/'));
     expect(await en.text()).toContain('AI-generated');
     await b.setViewportSize({width:390,height:844});await b.goto(publicPath.replace('/zh/','/en/'));
@@ -120,5 +122,58 @@ test('two authors grant AI submission, stage and publish a marked inscription an
     expect(await (await request.get(publicPath)).text()).not.toContain(currentText);
     await fitsViewport(page);
     expect(unexpected).toEqual([]);
+  } finally {await peer.close();}
+});
+
+test('a saved unresolved provider receipt survives a new inscription in the same tab',async({page,browser})=>{
+  const peer=await browser.newContext({baseURL:origin});
+  try {
+    const b=await peer.newPage();
+    await Promise.all([signIn(page),signIn(b)]);
+    const a=await write(page,'/works',{locale:'zh',credit:'灶边甲',subject:'石头和土豆',reason:'都能在土里找到',
+      conclusion:'这一铲挖出了晚饭。',displayConsent:true});
+    const reply=await write(b,'/works/'+a.id+'/replies',{sourceVersionId:a.versionId,locale:'zh',credit:'灶边乙',
+      text:'另一铲替我们挖出了月亮。',reason:'将土层与夜色相连',displayConsent:true});
+    const {useObjectId}=await write(page,'/use-objects',{kind:'duo',sentenceVersionIds:[a.versionId,reply.versionId]});
+    for(const [author,id] of [[page,a.versionId],[b,reply.versionId]] as const) {
+      await write(author,'/grants/'+id+'/'+useObjectId+'/ai_submit',{state:'granted'},'PUT',{'If-None-Match':'*'});
+    }
+    await query(`update public.ai_budget_config set enabled=true,model_id='potato-local',account_daily_limit=2,
+      site_token_limit=1000000,site_cost_limit_micros=1000000,max_input_tokens=4096,max_output_tokens=512,
+      input_price_micros_per_million=1000000,output_price_micros_per_million=2000000,revision=revision+1`);
+    await page.goto('/zh/duos/'+useObjectId);
+    const form=page.getByRole('group',{name:'请土豆神题跋'});
+    async function chooseAndGenerate() {
+      for(const box of await form.getByRole('checkbox').all()) await box.check();
+      const accepted=page.waitForResponse(r=>r.url()===origin+'/api/v1/ai-requests');
+      await form.getByRole('button',{name:'生成题跋'}).click();
+      const response=await accepted;
+      expect(response.status()).toBe(202);
+      return (await response.json()).operationId as string;
+    }
+    // Dispatch the first browser intent through the real ledger with a lost local provider response,
+    // then let its HTTP request replay against the server. Subsequent traffic uses the regular provider.
+    await page.route('**/api/v1/ai-requests',async route=>{
+      const request=route.request();
+      await requestInscription(a.ownerId,await request.headerValue('idempotency-key'),request.postDataJSON(),
+        {transport:localAiTransport('timeout')});
+      await route.continue();
+    },{times:1});
+    const first=await chooseAndGenerate();
+    await expect(form.getByRole('status')).toContainText('上游回执待核对');
+    await expect(form.getByRole('checkbox').first()).toBeDisabled();
+    await form.getByRole('button',{name:'保留待对账回执并发起新请求'}).click();
+    await expect(form.getByRole('checkbox').first()).toBeEnabled();
+    const second=await chooseAndGenerate();
+    expect(second).not.toBe(first);
+    await expect(form.getByRole('status')).toContainText('题跋已收入本卡试排');
+
+    await page.reload();
+    const restored=page.waitForResponse(r=>r.url()===origin+'/api/v1/operations/'+first);
+    await form.getByRole('button',{name:'查询保留的回执 · '+first.slice(0,8)}).click();
+    expect((await (await restored).json()).data.state).toBe('reconciling');
+    await expect(form.getByRole('status')).toContainText('上游回执待核对');
+    expect((await query('select used,reserved from public.account_ai_day where account_id=$1',[a.ownerId])).rows)
+      .toEqual([{used:1,reserved:1}]);
   } finally {await peer.close();}
 });

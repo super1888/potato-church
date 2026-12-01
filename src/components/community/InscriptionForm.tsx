@@ -5,11 +5,12 @@ import type {DuoPart} from '@/src/server/grant-reads';
 import type {Locale} from './write';
 import css from './paper.module.css';
 
-type Ticket = {key:string; locale:Locale; ids:string[]; operationId?:string};
+type Ticket = {key:string; locale:Locale; ids:string[]; operationId?:string;reconciling?:boolean};
 const labels = {
   zh: {
     title:'请土豆神题跋', description:'从两位作者各选至少一句。仅将所选原话、公开署名和题跋语言交给模型。',
-    eligible:'双方都需为这张卡开启「提交给土豆神」。', line:'原句', language:'题跋语言', generate:'生成题跋',
+    connected:'请同时选中连接两条原话的接话，再生成题跋。',
+    eligible:'两位作者都需允许提交给土豆神。选句应保留原话到接话之间的引用关系。', line:'原句', language:'题跋语言', generate:'生成题跋',
     check:'核对本次请求', sending:'正在请土豆神题跋…', pending:'请求已受理，可核对进度。',
     reconciling:'上游回执待核对。本次额度仍预留，核对进度不会重复生成。',
     success:'题跋已收入本卡试排，可选择是否公开。', unknown:'连接中断，可核对同一请求。',
@@ -19,7 +20,8 @@ const labels = {
   },
   en: {
     title:'Request a Potato God inscription', description:'Choose one or more lines from each author. Only the chosen lines, public bylines and inscription language go to the model.',
-    eligible:'Both authors must allow AI submission on this card.', line:'Line', language:'Inscription language', generate:'Generate inscription',
+    connected:'Include the replies connecting the selected lines before requesting an inscription.',
+    eligible:'Both authors must allow AI submission on this card. Include the lines that connect the two voices.', line:'Line', language:'Inscription language', generate:'Generate inscription',
     check:'Check this request', sending:'Requesting an inscription…', pending:'Request accepted. You can check its progress.',
     reconciling:'The provider receipt is being reconciled. The reservation stays in place. Checking it will not generate again.',
     success:'The inscription is in the private preview. You can now choose whether to publish it.', unknown:'Connection interrupted. Check the same request.',
@@ -51,6 +53,7 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [reset,setReset]=useState('');
+  const [held,setHeld]=useState<string[]>([]);
   const [lastId,setLastId]=useState('');
   const [previous,setPrevious]=useState<Receipt|null>(null);
   const active=useRef<AbortController|null>(null);
@@ -60,13 +63,15 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
     setReset(localTime(midnight.toISOString(),locale));
     try {
       setLastId(sessionStorage.getItem(storageKey+':last')??'');
+      const kept:unknown=JSON.parse(sessionStorage.getItem(storageKey+':held')??'[]');
+      if(Array.isArray(kept)) setHeld(kept.filter((id):id is string=>typeof id==='string'));
       const saved:Ticket=JSON.parse(sessionStorage.getItem(storageKey)??'null');
       if (saved?.key && Array.isArray(saved.ids) && ['zh','en'].includes(saved.locale)) {
-        setTicket(saved);setLanguage(saved.locale);setSelected(saved.ids);setMessage(t.pending);
+        setTicket(saved);setLanguage(saved.locale);setSelected(saved.ids);setMessage(saved.reconciling?t.reconciling:t.pending);
       }
     } catch { /* The in-memory ticket still supports retries when storage is unavailable. */ }
     return ()=>{active.current?.abort();};
-  },[locale,storageKey,t.pending]);
+  },[locale,storageKey,t.pending,t.reconciling]);
   function remember(next:Ticket|null) {
     setTicket(next);
     try {
@@ -106,7 +111,7 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
             const code=reply.error?.code??reply.data?.code??'';
             const when=reply.error?.resetAt??reply.data?.resetAt;
             if(status===429&&when) setReset(localTime(when,locale));
-            const reason=status===429?t.limit:['AI_SITE_LIMIT','AI_BUDGET_CLOSED','AI_BUDGET_CHANGED'].includes(code)?t.paused:
+            const reason=code==='RELATED_SENTENCES_REQUIRED'?t.connected:status===429?t.limit:['AI_SITE_LIMIT','AI_BUDGET_CLOSED','AI_BUDGET_CHANGED'].includes(code)?t.paused:
               status===401||code==='ACCOUNT_CHANGED'?t.account:status===403||status===409||status===410?t.consent:
               status===503?t.unavailable:t.refused;
             if(reply.operationId || (status>=400&&status<500) || ['succeeded','failed'].includes(reply.data?.state??'')) remember(null);
@@ -116,7 +121,7 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
         }
 
         const recover=reply.data?.state==='pending'&&reply.data.retryable;
-        remember({...next,operationId:recover?undefined:id});
+        remember({...next,operationId:recover?undefined:id,reconciling:reply.data?.state==='reconciling'});
         if(reply.data?.state==='reconciling') {setMessage(t.reconciling+' '+t.human);break;}
         setMessage(t.pending);
         // Poll the read-only receipt. Only an explicit retry can reclaim an undispatched, expired lease.
@@ -128,14 +133,26 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
     finally {active.current=null;setBusy(false);}
   }
 
-  async function showLast() {
-    if(active.current||!lastId) return;
+  function keepReceipt() {
+    if(!ticket?.operationId||!ticket.reconciling) return;
+    const ids=[...new Set([...held,ticket.operationId])];
+    // Persist the independent receipt before unlocking the form. Starting a new intent takes another explicit click.
+    setHeld(ids);
+    try {sessionStorage.setItem(storageKey+':held',JSON.stringify(ids));} catch { /* In-memory fallback. */ }
+    remember(null);setSelected([]);setPrevious(null);
+    setMessage(locale==='zh'?'已保留待对账回执。可重新选句发起新请求。':'Receipt kept. Select lines to start a new request.');
+  }
+
+  async function showReceipt(id:string) {
+    if(active.current||!id) return;
     const controller=new AbortController();
     active.current=controller;setBusy(true);setPrevious(null);
     try {
-      const response=await readReceipt(lastId,controller.signal);
+      const response=await readReceipt(id,controller.signal);
       const reply:Envelope=await response.json();
-      if(response.ok&&reply.data?.result?.isAi) setPrevious(reply.data.result);
+      if(response.ok&&reply.data?.result?.isAi) {setPrevious(reply.data.result);setMessage(t.success);}
+      else if(reply.data?.state==='reconciling') setMessage(t.reconciling);
+      else if(reply.data?.state==='pending') setMessage(t.pending);
       else setMessage(response.status===503?t.unavailable:t.consent);
     } catch {if(!controller.signal.aborted) setMessage(t.unknown);}
     finally {active.current=null;setBusy(false);}
@@ -152,7 +169,11 @@ export function InscriptionForm({parts,objectId,actor,locale}:{parts:DuoPart[];o
     <button type="button" disabled={busy||(!ticket&&!pair)} onClick={submit}>{ticket?t.check:t.generate}</button>
     {reset&&<p>{t.reset} · {reset}</p>}
     <p role="status">{message}</p>
-    {lastId&&<button type="button" disabled={busy} onClick={showLast}>
+    {ticket?.reconciling&&<button type="button" disabled={busy} onClick={keepReceipt}>
+      {locale==='zh'?'保留待对账回执并发起新请求':'Keep this receipt and start a new request'}</button>}
+    {held.map(id=><button type="button" key={id} disabled={busy} onClick={()=>showReceipt(id)}>
+      {locale==='zh'?'查询保留的回执':'Check saved receipt'} · {id.slice(0,8)}</button>)}
+    {lastId&&<button type="button" disabled={busy} onClick={()=>showReceipt(lastId)}>
       {locale==='zh'?'查看我上一次的题跋':'Read my last inscription'}</button>}
     {previous&&<section><h3>{locale==='zh'?'我上一次的题跋':'My last inscription'}</h3>
       <strong className={css.aiStamp}>{locale==='zh'?'AI 生成':'AI-generated'}</strong>

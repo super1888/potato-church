@@ -1,4 +1,5 @@
 import {isOfficialByline} from './official-ai';
+import {getShrineByWork} from './shrine';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {runIntent} from './s2-intents';
@@ -126,15 +127,16 @@ export function mutateCommunity(account:string,key:string|null,operation:Communi
   return runIntent(account,key,operation,{workId:id,body},async db=>{
     await lockWork(db,id);
     if (operation==='report') {
-      const allowedTarget=await db.query(`select 1 from public.works w join public.use_objects u on u.host_work_id=w.id
+      const allowedTarget=await db.query<{kind:string}>(`select u.kind from public.works w join public.use_objects u on u.host_work_id=w.id
         where w.id=$1 and (
           (u.kind='single' and (w.owner_id=$2 or (w.state='published' and exists (
             select 1 from public.sentence_grants g where g.sentence_version_id=w.current_version_id and g.use_object_id=u.id
               and g.purpose='display' and g.state='granted'))))
-          or (u.kind='duo' and w.state='published' and exists (
+          or (u.kind in ('duo','shrine') and w.state='published' and exists (
             select 1 from public.publications p where p.use_object_id=u.id))
         )`,[id,account]);
-      if (!allowedTarget.rowCount) throw new WorkError(404,'NOT_FOUND');
+      const target=allowedTarget.rows[0];
+      if (!target || target.kind==='shrine' && !await getShrineByWork(id,db)) throw new WorkError(404,'NOT_FOUND');
       allowed(body,['workId','reason']);
       const {rows}=await db.query<{id:string}>('insert into public.reports(work_id,reporter_id,reason) values($1,$2,$3) returning id',
         [id,account,textField(body,'reason',1500)]);

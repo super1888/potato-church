@@ -3,7 +3,7 @@ import type {AtlasLocale} from '@/src/content/specimens';
 
 const copy = {
   zh: {
-    museum: '土豆物证档案馆', atlas: '馆藏星图', compose: '写一张物证卡',
+    museum: '土豆物证档案馆', atlas: '馆藏星图', shrine:'土豆神坛', compose: '写一张物证卡',
     rights: '隐私与作品权利', skip: '跳至主要内容', nav: '主导航', language: '切换语言',
     brandNote: 'POTATO EVIDENCE MUSEUM', title: '土豆星图', subtitle: '点开一枚芽眼，看万物如何与土豆扯上关系。',
     plate: '浑天仪 · 芽眼索引', chosen: '已选', eye: '芽眼', collection: '馆藏目录', featured: '本期精选物证',
@@ -16,7 +16,7 @@ const copy = {
     catalog: '查看馆藏目录', first: '土豆星图首页', openMenu: '浏览档案', imageCredit: '站方绘制的物证版画',
   },
   en: {
-    museum: 'Potato Evidence Museum', atlas: 'Atlas', compose: 'Write an evidence card',
+    museum: 'Potato Evidence Museum', atlas: 'Atlas', shrine:'Potato shrine', compose: 'Write an evidence card',
     rights: 'Privacy & author rights', skip: 'Skip to content', nav: 'Main navigation', language: 'Switch language',
     brandNote: '土豆物证档案馆', title: 'The Potato Atlas', subtitle: 'Choose an eye to see what else might be a potato.',
     plate: 'Armillary · eye index', chosen: 'Selected', eye: 'Eye', collection: 'Collection index', featured: 'Featured evidence',

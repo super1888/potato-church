@@ -37,6 +37,10 @@ test('restore original draft language and return only to approved internal pages
   assert.equal(draft.reason, '都能下锅'); assert.equal(draft.locale, 'zh'); assert.equal(draft.statusUrl, null);
   assert.equal(authReturnPath('en','//unrelated.example/en/rights'), '/en/compose');
   assert.equal(authReturnPath('en','/en/rights'), '/en/rights');
+  const session='/zh/shrine/'+randomUUID();
+  assert.equal(authReturnPath('en',session),session);
+  assert.equal(authReturnPath('zh','/en/shrine'),'/en/shrine');
+  assert.equal(authReturnPath('en',session+'/extra'),'/en/compose');
   assert.equal(authReturnPath('en','/zh/compose'), '/zh/compose');
 });
 

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {pool} from './db';
-import {lockWorks} from './grants';
+import {lockWorks,requireConnectedSentences} from './grants';
 import {duoPartQuery, duoRows, type PartRow} from './grant-reads';
 import {officialAiId} from './official-ai';
 import {WorkError, type Locale} from './works';
@@ -10,13 +10,14 @@ type InputRevision = {versionId:string;grantRevision:number};
 
 export async function readInscriptionInputs(db:PoolClient,actor:string,objectId:string,sentenceVersionIds:string[]) {
   await lockWorks(db,[objectId]);
-  const {rows}=await db.query<PartRow>(duoRows+' and u.id=$1 order by v.id',[objectId]);
+  const {rows}=await db.query<PartRow>(duoRows+' and u.id=$1 order by p.position',[objectId]);
   if (!rows.length || !rows.some(row=>!row.isAi && row.speakerId===actor)) throw new WorkError(404,'NOT_FOUND');
   if (!['private','published'].includes(rows[0].state)) throw new WorkError(409,'SOURCE_UNAVAILABLE');
   const ids=new Set(sentenceVersionIds);
   const selected=rows.filter(row=>ids.has(row.sentenceId));
   if (selected.length!==sentenceVersionIds.length || selected.some(row=>row.isAi)) throw new WorkError(422,'INVALID_SENTENCES');
   if (new Set(selected.map(row=>row.speakerId)).size!==2) throw new WorkError(422,'TWO_SPEAKERS_REQUIRED');
+  await requireConnectedSentences(db,selected.map(row=>row.sentenceId));
   return selected.map(row=>{
     const consent=row.grants.ai_submit;
     if (!row.sourceLive || consent?.state!=='granted' || consent.revision===null) throw new WorkError(409,'AI_GRANT_REQUIRED');

@@ -58,8 +58,8 @@ test('official identity is non-login and exclusive; signed inputs require both h
   assert.equal((await c.grant(a,c.ids[0],'ai_submit')).status,200);
   await assert.rejects(read(b,c.ids),{code:'AI_GRANT_REQUIRED'});
   assert.equal((await c.grant(b,c.ids[1],'ai_submit')).status,200);
-  const inputs=await read(b,c.ids);
-  assert.deepEqual(inputs.map(input=>input.versionId),[...c.ids].sort());
+  const inputs=await read(b,[...c.ids].reverse());
+  assert.deepEqual(inputs.map(input=>input.versionId),c.ids);
   assert.deepEqual(inputs.map(input=>input.grantRevision),[1,1]);
   const ai=await c.generate('The potato signs in frost.');
   const {rows:[saved]}=await pool().query('select author_kind,author_id,is_ai,stamp_code,content_kind,provenance,credit from public.content_versions where id=$1',[ai]);
@@ -93,6 +93,25 @@ test('official identity is non-login and exclusive; signed inputs require both h
     [c.host,officialAiId,{text:'No grant evidence'},{use_object_id:c.object,inputs:[{},{}]}]),{code:'23514'});
   const mailbox=(await pool().query('select email from auth.users where id=$1',[officialAiId])).rows[0];
   assert.doesNotMatch(mailbox.email,/@/);
+});
+
+test('a disconnected subset cannot reserve or dispatch an inscription',async()=>{
+  const c=await card();
+  const third=(await mutateCommunity(b,randomUUID(),'reply',c.second.id,{sourceVersionId:c.ids[1],
+    locale:'en',text:'Mine comes later still.',reason:'A later harvest',credit:'B',displayConsent:true})).data!;
+  const ids=[...c.ids,third.versionId!];
+  const object=(await createDuo(a,randomUUID(),{kind:'duo',sentenceVersionIds:ids})).data!.id;
+  for(const [i,id] of ids.entries()) await setGrant(i?b:a,randomUUID(),id,object,'ai_submit',
+    {state:'granted'},new Headers({'If-None-Match':'*'}));
+  const {requestInscription}=await import('../src/server/ai-jobs');
+  let dispatched=false;
+  const denied=await requestInscription(a,randomUUID(),{mode:'duo_inscription',locale:'en',useObjectId:object,
+    sentenceVersionIds:[ids[0],ids[2]]},{schedule:()=>{dispatched=true;}});
+  assert.equal(denied.code,'RELATED_SENTENCES_REQUIRED');
+  assert.equal(dispatched,false);
+  assert.equal((await pool().query('select 1 from public.ai_reservations where operation_id=$1',[denied.operationId])).rowCount,0);
+  const ordered=await transact(db=>readInscriptionInputs(db,a,object,[...ids].reverse()));
+  assert.deepEqual(ordered.map(i=>i.versionId),ids);
 });
 
 test('an unrepublished AI preview preserves the public version, its report and independent editorial review',async()=>{

@@ -1,0 +1,105 @@
+{
+  "clientScriptsCheckedForSdk": 52,
+  "buildId": "tuhgds-G7ONBrtqpH6aSy",
+  "browser": "158.0.8127.38",
+  "viewport": "1280×800 CSS px",
+  "limitBytes": 150000,
+  "postgresMigrations": [
+    "202612010001_s1_works.sql",
+    "202612010002_s1_rights_intake.sql",
+    "202612010003_s1_editorial.sql",
+    "202612010004_s1_evidence_sources.sql",
+    "202612010005_s1_otp_dispatches.sql",
+    "202612010006_s2_community.sql",
+    "202612010007_s2_publications.sql",
+    "202612010008_s2_intents.sql",
+    "202612010009_s2_independent_review.sql",
+    "202612010010_s2_duo_publication_repair.sql",
+    "202612010011_official_inscriptions.sql",
+    "202612010012_s3_ai_budget_config.sql",
+    "202612010013_s3_ai_jobs.sql",
+    "202612010014_shrine_versions.sql",
+    "202612010015_shrine_sources.sql"
+  ],
+  "method": "Production next start on loopback. Fresh Chromium context per locale with CDP network cache disabled. All external .js response bodies actually fetched through network idle, summed by Resource Timing encodedBodySize. Inline script text (including hydration) is compressed together using Node gzip as a separate estimate of its share of the HTML. Headers and non-script HTML are excluded. This is a local transfer budget check, not field p75.",
+  "measurements": [
+    {
+      "locale": "zh",
+      "externalBytes": 116311,
+      "inlineGzipBytes": 3945,
+      "inlineRawBytes": 15372,
+      "totalBytes": 120256,
+      "files": [
+        {
+          "path": "/_next/static/chunks/webpack-7d921a07142d8809.js",
+          "encodedBytes": 1787,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "encodedBytes": 54359,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "encodedBytes": 560,
+          "encoding": "identity"
+        },
+        {
+          "path": "/_next/static/chunks/7527-5fa5a09843b857f8.js",
+          "encodedBytes": 11794,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "encodedBytes": 46708,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-5ebfee167bdaede7.js",
+          "encodedBytes": 1103,
+          "encoding": "gzip"
+        }
+      ]
+    },
+    {
+      "locale": "en",
+      "externalBytes": 116311,
+      "inlineGzipBytes": 3729,
+      "inlineRawBytes": 15736,
+      "totalBytes": 120040,
+      "files": [
+        {
+          "path": "/_next/static/chunks/webpack-7d921a07142d8809.js",
+          "encodedBytes": 1787,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "encodedBytes": 54359,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "encodedBytes": 560,
+          "encoding": "identity"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-5ebfee167bdaede7.js",
+          "encodedBytes": 1103,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/7527-5fa5a09843b857f8.js",
+          "encodedBytes": 11794,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "encodedBytes": 46708,
+          "encoding": "gzip"
+        }
+      ]
+    }
+  ]
+}

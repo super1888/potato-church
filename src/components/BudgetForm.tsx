@@ -14,11 +14,11 @@ const numbers=[
   ['max_output_tokens','每次最大输出 Token','Maximum output tokens per request'],
 ] as const;
 
-export function BudgetForm({locale,actor,config,model}:{locale:'zh'|'en';actor:string;config:BudgetConfig;model:string}) {
+export function BudgetForm({locale,actor,config,model,connected}:{locale:'zh'|'en';actor:string;config:BudgetConfig;model:string;connected:boolean}) {
   const en=locale==='en';
   const [enabled,setEnabled]=useState(config.enabled);
   const {busy,message,write}=useCommunityWrite(locale,actor);
-  const stopped=!config.enabled || !config.model_id || config.model_id!==model ||
+  const stopped=!connected || !config.enabled || !config.model_id || config.model_id!==model ||
     numbers.some(([key])=>String(config[key])==='0');
   async function save(fields:Record<string,unknown>) {
     const result=await write('/admin/ai-budget',fields,'PATCH',{'If-Match':'"'+config.revision+'"'});
@@ -32,7 +32,7 @@ export function BudgetForm({locale,actor,config,model}:{locale:'zh'|'en';actor:s
   return <section className={styles.section}>
     <p><strong>{stopped?(en?'Paid calls paused':'付费调用已熔断'):(en?'Paid calls enabled within limits':'付费调用已按限额启用')}</strong>
       {' · '}{en?'Revision':'修订'} {config.revision}</p>
-    <p>{en?'A zero limit or rate, an empty model, or a model different from the deployment pauses new calls.':
+    <p>{!connected?(en?'Configure the provider HTTPS URL and API key on the server.':'请在服务端配置模型的 HTTPS 地址与 API 密钥。'):en?'A zero limit or rate, an empty model, or a model different from the deployment pauses new calls.':
       '任一额度、单价或单次上界为零，或计价模型为空、与部署不一致时，新调用自动熔断。'}</p>
     <form className={styles.stack} onSubmit={submit}>
       <label className={styles.check}><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>

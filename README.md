@@ -54,7 +54,7 @@
   "model_id": "potato-local", "enabled": true, "account_daily_limit": 15,
   "site_token_limit": "1000000", "site_cost_limit_micros": "1000000",
   "input_price_micros_per_million": "1000000", "output_price_micros_per_million": "2000000",
-  "max_input_tokens": 4096, "max_output_tokens": 256
+  "max_input_tokens": 8192, "max_output_tokens": 2048
 }
 ```
 
@@ -69,6 +69,20 @@ node --import tsx scripts/ai-budget.ts disable EXPECTED_REVISION INTENT_UUID
 **真实模型。** 在服务器配置 `OPENAI_BASE_URL`（HTTPS Chat Completions API 根地址）、`OPENAI_API_KEY` 和 `OPENAI_MODEL`。启用前核实目标模型和供应商的实际计费口径，包含消息封装、隐藏开销、输出上限及用量回执。用供应商能保证的最坏计费输入和输出设置上界，并核对项目的供应商侧消费限制。模型与价目不符、任一必要上界或费率为零、无法确认最坏费用时保持熔断。配置修改立即约束新请求，尚未派送的旧配置预留在派送前释放，已派送的调用保留原日与费率。
 
 **异常回执。** 个人次数用尽返回 429，题跋面板按浏览器时区显示恢复时刻。站级熔断返回 503，真人卡可照常发布。已派送但超时、用量存疑或回执缺失时，操作进入 `reconciling`，保留该次及最坏预算。维护者可按 `ai_reservations.operation_id` 查询预留日、状态、最坏预算及可用的供应商回执编号，并与上游账单核对。同意图重试、查询及刷新均复用原请求。仓内不自动退款或重新派送结果不明的付费调用。
+
+### S4 独立土豆神坛
+
+从首页进入「土豆神坛」，或打开 `/zh/shrine`、`/en/shrine`。登录后可选日常回应、黑话翻译、条件卜菜或有源科普。保存提问后，在私有档案勾选「允许将这条提问提交给 AI」并点击生成。题跋与神坛共享同一份 UTC 日额度及全站预算。在「我的神坛档案」可以重开历史会话。遇到上游回执待对账，可保留原回执，再用剩余额度发起新的请求。
+
+**试做一次两人荐菜。** 选择「条件卜菜」，填入土豆、一口平底锅、30 分钟、2 人。回答列出用量、耗时和步骤，带「AI 条件荐菜（待实做）」戳记。缺项可先补齐。独立荐菜和受控科普可只勾选回答后公开，提问和私人署名留在本人的档案里。黑话译文依赖原语的展示许可。站内展示和制卡导出分别授权，可在会话或「隐私与作品权利」撤回。公开来源页按当前许可提供内容。
+
+**维护科普出处。** 科普回答逐条关联受控出处库的主张、语种和具体页面。Web 运行角色对 `public.authoritative_sources` 只需 `SELECT`。维护者通过单独的数据库连接核实链接与支持范围，在下列命令中替换 `SOURCE_ID`。停用后，依赖该出处的科普回答随即停止展示。新增或更正采用新的来源 ID 及顺序迁移。[出处种子](supabase/migrations/202612010015_shrine_sources.sql)
+
+```sh
+node --import tsx scripts/shrine-sources.ts list
+node --import tsx scripts/shrine-sources.ts retire SOURCE_ID
+node --import tsx scripts/shrine-sources.ts restore SOURCE_ID
+```
 
 ### 编辑处置与独立复核
 
@@ -104,4 +118,4 @@ Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>
 
 Supabase Auth 的 [SMTP 配置](supabase/config.toml) 与[双语邮件模板](supabase/templates/otp.html)使用 Resend 经验证的发件域。按域名实际记录完成 SPF、DKIM、DMARC。本地模式只监听环回地址。Vercel 的 [计算区域和每日探活](vercel.json) 已在仓库配置。真实邮件投递、域名和跨境网络在 04 验收时验证。
 
-[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [03 S3 自测](docs/03-development/s3-record.md) · [灵感与样例附录](docs/ideas.md)
+[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [03 S3 自测](docs/03-development/s3-record.md) · [03 S4 自测](docs/03-development/s4-record.md) · [灵感与样例附录](docs/ideas.md)

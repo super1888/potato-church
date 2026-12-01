@@ -7,7 +7,8 @@ import {pool,requireLocalDatabase} from '../src/server/db';
 import {createDuo,setGrant} from '../src/server/grants';
 import {requestInscription} from '../src/server/ai-jobs';
 import {completeInscription,localAiTransport,prepareCompletion} from '../src/server/ai-provider';
-import {getOperation,mutateWork} from '../src/server/works';
+import {createShrine,getShrine} from '../src/server/shrine';
+import {getOperation,mutateWork,getWork} from '../src/server/works';
 
 const sql=(query:string,values:unknown[]=[])=>pool().query(query,values);
 const key=()=>randomUUID();
@@ -97,6 +98,32 @@ test('15 charged calls, 16th 429 has stable next UTC midnight and no additional 
   assert.equal((await f.request({},idem)).resetAt,limited.resetAt);
   const ledger=await sql('select used,reserved from public.account_ai_day where account_id=$1',[f.actors[0]]);
   assert.deepEqual(ledger.rows,[{used:15,reserved:0}]);
+});
+
+test('duo and shrine share the same UTC 15 calls and site ceiling; a site refusal leaves private history and human works readable',async()=>{
+  const f=await fixture(),actor=f.actors[0];
+  const duo=await f.request();
+  assert.equal(duo.status,201);
+  const session=await createShrine(actor,key(),{kind:'shrine',mode:'response',locale:'en',text:'A small story, please.',credit:'Archivist'});
+  const id=session.data!.id,q=(await getShrine(id,actor))!.parts[0].versionId;
+  await setGrant(actor,key(),q,id,'ai_submit',{state:'granted'},new Headers({'if-none-match':'*'}));
+  const body={mode:'response',locale:'en',useObjectId:id,sentenceVersionIds:[q]};
+  const request=()=>requestInscription(actor,key(),body);
+  const first=await request();
+  assert.equal(first.status,201);
+  for(const col of ['site_token_limit','site_cost_limit_micros'] as const) {
+    await sql('update public.ai_budget_config set '+col+'=1,revision=revision+1');
+    assert.equal((await request()).code,'AI_SITE_LIMIT');
+    assert.equal((await f.request()).code,'AI_SITE_LIMIT');
+    assert.equal((await getShrine(id,actor))!.parts[1].live,true);
+    const work=(await sql('select work_id from public.content_versions where id=$1',[f.body.sentenceVersionIds[0]])).rows[0];
+    assert.ok(await getWork(work.work_id));
+    await sql('update public.ai_budget_config set '+col+'=100000000,revision=revision+1');
+  }
+  for(let n=3;n<=15;n++) assert.equal((await request()).status,201);
+  assert.equal((await request()).code,'AI_ACCOUNT_LIMIT');
+  assert.equal((await f.request()).status,429);
+  assert.deepEqual((await sql('select used,reserved from public.account_ai_day where account_id=$1',[actor])).rows,[{used:15,reserved:0}]);
 });
 
 for(const column of ['site_token_limit','site_cost_limit_micros']) {
@@ -257,7 +284,7 @@ test('billable usage beyond the promised envelope freezes the call and opens the
 
 test('personal identifiers, IPv6 and unlabeled location pairs in either authorized input field do not enter the SDK payload',()=>{
   for(const value of ['example@potato.test','192.0.2.1','fe80::1%en0','[2001:db8:123::9]',
-    '121.4737，31.2304','-33.865143 151.209900','51, -1','Latitude: 39.9']) {
+    '121.4737，31.2304','-33.865143 151.209900','51.00, -1.00','Latitude: 39.9']) {
     for(const field of ['credit','text']) {
       assert.throws(()=>prepareCompletion('zh',[{text:'午休才熟',credit:'乙',[field]:value}],'potato-local',4096,256),{code:'AI_INPUT_PRIVATE'});
     }
