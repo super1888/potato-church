@@ -47,7 +47,7 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
       await expect(page.getByTestId('featured-card')).toContainText(locale === 'zh' ? '月球是一颗土豆。' : 'The Moon is a potato.');
       await expect(page.locator('canvas')).toHaveCount(0);
       await fitsViewport(page);
-      if (locale === 'zh') await page.screenshot({path: join(evidence, 'atlas-desktop-1280.png')});
+      if (locale === 'zh') await page.screenshot({path: test.info().outputPath('atlas-desktop-1280.png')});
     } finally { await context.close(); }
   }
   const migrations = (await query('select name from public.local_migrations order by name')).rows
@@ -132,7 +132,7 @@ test.describe('移动触屏与减弱动效', () => {
       await expect(page.getByRole('button', {name: 'Rotate globe'})).toHaveCount(0);
       await expect(page.locator('canvas')).toHaveCount(0);
       await fitsViewport(page);
-      if (width === 320) await page.screenshot({path: join(evidence, 'atlas-mobile-320.png'), fullPage: true});
+      if (width === 320) await page.screenshot({path: test.info().outputPath('atlas-mobile-320.png'), fullPage: true});
       const eye = page.getByRole('button', {name: /Eye 03/});
       await eye.press('Space');
       await expect(page.getByTestId('featured-card')).toContainText('Monday is an undercooked potato.');

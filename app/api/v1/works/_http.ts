@@ -19,6 +19,8 @@ export async function writeActor(request: Request) {
   if (!sameOrigin(request)) throw new WorkError(403, 'INVALID_ORIGIN');
   const account = await currentAccount(true);
   if (!account) throw new WorkError(401, 'AUTH_REQUIRED');
+  const expected = request.headers.get('X-Expected-Account');
+  if (expected !== null && expected !== account.id) throw new WorkError(409, 'ACCOUNT_CHANGED');
   return account.id;
 }
 

@@ -33,31 +33,44 @@
 
 每日探活请求 `GET /api/v1/health`。在 Vercel Runtime Logs 按 `database_health` 搜索并按时间倒序查看最近结果。本地可用 `mkdir -p .local && npm run dev | rg --line-buffered '"event":"database_health"' | tee -a .local/health.log` 只留存探活记录，随后运行 `tail -1 .local/health.log`。记录含 UTC 检查时刻、耗时和状态，失败时另含连接或查询阶段。成功返回 200；超时（`timeout`）和其他不可用（`unavailable`）均返回 503。数据库暂停期间仍向运行日志写入结果。线上可回查时长取决于托管日志保留期。
 
-### 编辑精选与撤展
+### 本地体验 S2
 
-维护者在运行本地档案馆的机器上执行下列命令。线上须由有权限的维护者在受控服务端指定 `DATABASE_URL` 与授权编辑的 `POTATO_EDITOR_ID`。本地可用内置馆员账号。网页投稿只能发表作品，编辑决定单独办理。
+在两个独立的浏览器会话用不同邮箱登录。甲发表一件作品后，将来源页发给乙。乙可接原话、评论、附议、提出有理由的反例或加上自己的话转发。回到甲的来源页可以看到乙的本地词、署名与所接版本。作者在来源页可发表改版，或分别关闭后续接龙与新互动提醒。举报和编辑通知仍可用。
 
-```sh
-node --import tsx scripts/editorial.ts feature WORK_ID ORIGINAL_VERSION_ID INTENT_UUID "给出具体的新观察与精选理由"
-node --import tsx scripts/editorial.ts takedown WORK_ID ORIGINAL_VERSION_ID INTENT_UUID "向作者说明触及哪项红线及哪些地方可改写"
-```
+从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。组卡者选定已获展示许可的句段后可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。导出与 AI 的授权状态可在此片检查，实际生成分别排在 S5 和 S3。
 
-从作品来源页的 `/api/v1/works/WORK_ID` 响应读取 `data.originalVersionId`，替换上面的作品与原文版本标识。每个决定使用一个新 UUID 作为意图键（可运行 `uuidgen`）。结果不明时用相同参数和意图键重试，返回原决定编号。版本变化需重新查看原文。作者或利益相关编辑应交另一名获授权且无利益冲突的编辑处理。
+### 编辑处置与独立复核
 
 理由普通但完整的歪理可以发表。与前文有具体关系、增加观察或解释的作品可精选。事实收录另需支持该主张的权威出处，S1 的精选始终保留「虚构歪理」身份。涉及真实政治、冒犯真实宗教、人身攻击、未经授权公开的私聊或无依据医疗功效时，可按当前版本撤展并说明原因。公开网页、API 与精选列表同步停止展示该作品及其译文。
 
-作者登录「隐私与作品权利」可查看自己的作品编号、版本和撤展原因，点击「申请独立复核」取得受理编号。维护者用 `npm run rights:inbox` 查到关联决定编号，交无利益冲突的授权人复核。提交申请后作品继续保持撤展。
+维护端用以下命令提交精选、要求改写或撤展提议。将 `WORK_ID`、`VERSION_ID` 替换为来源 API 给出的作品和原文版本标识，`INTENT_UUID` 为新意图键（可用 `uuidgen` 生成）。对应规则、具体原因与原版绑定。成功后得到受理编号并进入 `pending_independent_review`。重复同一次操作时沿用原参数和意图键。
+
+```sh
+node --import tsx scripts/editorial.ts feature WORK_ID VERSION_ID INTENT_UUID "具体的新观察与精选理由"
+node --import tsx scripts/editorial.ts rewrite WORK_ID VERSION_ID INTENT_UUID "请补上与所接命题的具体关系"
+node --import tsx scripts/editorial.ts takedown WORK_ID VERSION_ID INTENT_UUID "说明触及的内容规则和可改写处"
+node --import tsx scripts/editorial.ts queue
+```
+
+`queue` 供指定维护者查看待复核提议和举报。部署负责人用受限数据库管理连接在 `editorial_reviewers(account_id,available)` 登记真实获授权的复核人，在 `editorial_conflicts(reviewer_id,author_id)` 维护已知利益关系。单独配置复核人的维护端 `POTATO_EDITOR_ID`。本地默认馆员可提出申请；初始复核名单为空。测试使用临时身份演练授权、回避与恢复。
+
+```sh
+node --import tsx scripts/editorial.ts resolve CASE_ID approved INTENT_UUID
+node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
+```
+
+裁决时再次核对复核人资格、提议人、作品表达者、利益关系和当前版本。无合适人选时保持暂挂，原处理状态继续有效。通过的改写请求将原因送达作者，原作仍可阅读；撤展后两端按现权隐藏受影响的语句。双人卡按裁决当时的公开选句通知卡主与对应表达者。收件人可从权利页提交针对该决定的独立复核申请，维护者用 `npm run rights:inbox` 按编号受理。真实处理人、利益申报与用户资料保留期限由部署负责人落实。
 
 生产适配使用服务端 `DATABASE_URL` 连接新加坡 Supabase 的 PostgreSQL，使用 Auth API 请求与验证邮件验证码。应用配置见 [.env.example](.env.example)，数据库迁移在 [supabase/migrations](supabase/migrations)。部署前按已批准地区配置真实自有域名、TLS 数据库连接、至少 32 字节随机应用密钥和获准的编辑账号。仅在受控的服务器环境应用迁移，并用 `POTATO_EDITOR_ID` 和 `npm run db:seed` 初始化站方作品。
 
 ### 生产数据库角色与 OAuth 回调
 
-迁移 `0001` 和 `0003` 为业务表与编辑决定表启用了 RLS，并且没有为普通访问者建立策略。仅授予普通连接角色表级 `SELECT` 时，查询可能成功返回零行；写入也会受 RLS 限制。服务端 `DATABASE_URL` 使用专属的登录角色。按处理器需要授予 `USAGE ON SCHEMA public`、必需表的读写权限及所调用函数的 `EXECUTE`。三个建作、翻译与编辑函数使用 `SECURITY INVOKER`，底层表同样按调用者权限执行。
+业务、逐句授权、互动、举报和复核表均启用 RLS。迁移没有为普通访问者建立策略。仅授予普通连接角色表级 `SELECT` 时，查询可能成功返回零行；写入也会受 RLS 限制。服务端 `DATABASE_URL` 使用专属的登录角色。按处理器需要授予 `USAGE ON SCHEMA public`、必需表的读写权限及所调用函数的 `EXECUTE`。建作、翻译、编辑提议与独立裁决函数使用 `SECURITY INVOKER`，底层表同样按调用者权限执行。
 
-优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。对 `editorial_decisions` 表，Web 仅需读取作者通知与复核对象，编辑决定的写权限交给维护端。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
+优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 
 Supabase Auth 的 [SMTP 配置](supabase/config.toml) 与[双语邮件模板](supabase/templates/otp.html)使用 Resend 经验证的发件域。按域名实际记录完成 SPF、DKIM、DMARC。本地模式只监听环回地址。Vercel 的 [计算区域和每日探活](vercel.json) 已在仓库配置。真实邮件投递、域名和跨境网络在 04 验收时验证。
 
-[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 本地自测记录](docs/03-development/s1-record.md) · [灵感与样例附录](docs/ideas.md)
+[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [灵感与样例附录](docs/ideas.md)

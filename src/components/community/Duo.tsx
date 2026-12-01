@@ -1,0 +1,97 @@
+'use client';
+import {useState} from 'react';
+import type {getDuo} from '@/src/server/grants';
+import {ReportWork} from './ReportWork';
+import {Withdraw} from '../Withdraw';
+import {type Locale,useCommunityWrite,WriteMessage} from './write';
+import css from './paper.module.css';
+
+type Card = NonNullable<Awaited<ReturnType<typeof getDuo>>>;
+type Part = Card['parts'][number];
+export const purposes = ['display','export','ai_submit'] as const;
+export type Purpose = typeof purposes[number];
+export const purposeLabels = {
+  zh:{display:'站内展示',export:'制卡导出',ai_submit:'提交给土豆神'},
+  en:{display:'Site display',export:'Card export',ai_submit:'Submit to Potato God AI'},
+} as const;
+export function PermissionState({locale,granted}:{locale:Locale;granted:boolean}) {
+  return <span className={css.status}>{locale==='zh'?(granted?'已许可':'未获许可'):(granted?'Granted':'Not granted')}</span>;
+}
+
+function SentencePermissions({locale,actor,objectId,part}:{locale:Locale;actor:string;objectId:string;part:Part}) {
+  const en=locale==='en';
+  const {busy,message,write}=useCommunityWrite(locale,actor);
+  const [choice,setChoice]=useState<Purpose|null>(null);
+  async function confirm(purpose:Purpose) {
+    const current=part.grants[purpose];
+    const conditions:Record<string,string>=current.revision===null?{'If-None-Match':'*'}:{'If-Match':'"'+current.revision+'"'};
+    const result=await write('/grants/'+part.versionId+'/'+objectId+'/'+purpose,{
+      state:current.state==='granted'?'withdrawn':'granted',
+    },'PUT',conditions);
+    if(result) window.location.reload();
+  }
+  return <div className={css.permissions}>{purposes.map(purpose=>{
+    const grant=part.grants[purpose];
+    const title=purposeLabels[locale][purpose];
+    return <div key={purpose}>
+      <div className={css.permission}>{part.mine?<label className={css.permissionControl}><input type="checkbox"
+        checked={choice===purpose?grant.state!=='granted':grant.state==='granted'} disabled={busy}
+        onChange={()=>setChoice(choice===purpose?null:purpose)}/>{title}</label>:<span>{title}</span>}
+        <PermissionState locale={locale} granted={grant.state==='granted'}/></div>
+      {choice===purpose&&<div className={css.panel}><p>{grant.state==='granted'?
+        (en?'Withdraw this use of your line on this card?':'撤回这张卡上本句的此项授权？'):
+        (en?'Allow this use of your line on this card?':'允许这张卡按此用途使用本句？')}</p>
+        <div className={css.row}><button type="button" disabled={busy} onClick={()=>confirm(purpose)}>{en?'Confirm':'确认变更'}</button>
+          <button type="button" disabled={busy} onClick={()=>setChoice(null)}>{en?'Cancel':'取消'}</button></div></div>}
+    </div>;
+  })}<WriteMessage message={message}/></div>;
+}
+
+export function Duo({card,locale,actor,preview}:{card:Card;locale:Locale;actor:string|null;preview:boolean}) {
+  const en=locale==='en';
+  const {busy,message,write}=useCommunityWrite(locale,actor??'');
+  const [selected,setSelected]=useState<string[]>([]);
+  const source='/'+locale+'/works/'+card.cardWorkId;
+  const previewPath='/'+locale+'/duos/'+card.id;
+  async function publish() {
+    const result=await write('/use-objects/'+card.id+'/publications',{
+      expectedRevision:card.revision,versionId:card.versionId,sentenceVersionIds:selected,
+    });
+    if(result) window.location.assign(source);
+  }
+  return <section>
+    <header className={css.duoHeader}><div>
+      <span className={css.status}>{en?'Fictional theory / verdict':'虚构歪理 / 判词'}</span>
+      <h1>{en?'Two voices, one card':'双人合璧接话卡'}</h1>
+      <p>{card.published?(en?'Published card':'已公开'):(en?'Private preview for the two authors':'两位作者的私有预览')}</p>
+    </div><img width="170" height="110" src="/art/dumpling-plate.svg" alt=""/></header>
+    <div className={css.grid}>{card.parts.map(part=><section key={part.versionId} className={css.card+' '+css.duoSheet}>
+      <h2>{part.position===1?(en?'Original line':'出题原句'):(en?'Reply':'接话原句')}</h2>
+      {part.visibility==='visible'?<><blockquote lang={part.locale??undefined}>{part.text}</blockquote>
+        <p>{en?'Recorded by':'记录人'} · <span lang={part.locale??undefined}>{part.credit}</span></p></>:
+        <p>{part.visibility==='withdrawn'?(en?'Source withdrawn':'来源已撤回'):(en?'Waiting for site display permission':'待授本站展示许可')}</p>}
+      <div className={css.row}><a href={'/'+locale+'/works/'+part.workId+'?version='+part.versionId}>{en?'Read source version':'查看来源版本'}</a>
+        {part.sourceRevised&&<a href={'/'+locale+'/works/'+part.workId}>{en?'Source revised · read current version':'来源已更正 · 阅读当前版本'}</a>}</div>
+      <footer><SentencePermissions locale={locale} actor={actor??''} objectId={card.id} part={part}/></footer>
+    </section>)}</div>
+    <section className={css.section}><h2>{en?'Permissions for this card':'整卡用途许可'}</h2>
+      <div className={css.permissions}>{purposes.map(p=><div key={p} className={css.permission}>
+        {purposeLabels[locale][p]}<PermissionState locale={locale} granted={card.permissions[p]}/></div>)}</div>
+      {preview&&!card.published&&<p>{en?'Share this sign-in link with the other author to collect their permissions.':'将登录授权链接发给另一位作者，由对方确认本人的授权。'}{' '}
+        <a href={'/'+locale+'/login?returnTo='+encodeURIComponent(previewPath)}>{en?'Sign-in link for the other author':'另一位作者的登录授权入口'}</a></p>}
+      {preview&&actor===card.ownerId&&<fieldset className={css.panel}><legend>{en?'Select lines to publish':'选择本次公开的语句'}</legend>
+        {card.parts.map((part,index)=><label className={css.check} key={part.versionId}><input type="checkbox"
+          disabled={part.visibility!=='visible'||busy} checked={selected.includes(part.versionId)}
+          onChange={e=>setSelected(e.target.checked?[...selected,part.versionId]:selected.filter(id=>id!==part.versionId))}/>
+          <span>{en?'Line':'语句'} {index+1}{part.credit?' · '+part.credit:''}</span></label>)}
+        <button type="button" className={css.primary} disabled={busy||!selected.length} onClick={publish}>{en?'Publish selected lines':'公开选中语句'}</button></fieldset>}
+      {preview&&card.published&&<a href={source}>{en?'Open public card':'打开公开来源页'}</a>}
+      {!preview&&card.parts.some(p=>p.mine)&&<a href={previewPath}>{en?'Manage this card':'管理这张卡'}</a>}
+      {card.published&&actor===card.ownerId&&<div className={css.ticket}>
+        <Withdraw id={card.cardWorkId} revision={card.workRevision} locale={locale}/></div>}
+      <WriteMessage message={message}/>
+      {!preview&&card.published&&(actor?<ReportWork workId={card.cardWorkId} locale={locale} actor={actor}/>:
+        <a href={'/'+locale+'/login?returnTo='+encodeURIComponent(source)}>{en?'Sign in to report this card':'登录后举报此卡'}</a>)}
+    </section>
+  </section>;
+}

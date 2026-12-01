@@ -1,0 +1,59 @@
+'use client';
+import {useRef, useState} from 'react';
+
+export type Locale = 'zh'|'en';
+export type WriteData = {id?:string; workId?:string; sharePath?:string; useObjectId?:string; cardWorkId?:string};
+export function useCommunityWrite(locale:Locale, actor:string) {
+  const en=locale==='en';
+  const pending=useRef({signature:'',key:''});
+  const active=useRef(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  async function write(path:string, body:Record<string,unknown>, method='POST', conditions:Record<string,string>={}) {
+    if(active.current) return;
+    active.current=true;
+    setBusy(true);
+    setMessage('');
+    const signature=JSON.stringify([actor,path,method,body,conditions]);
+    try {
+      if(pending.current.signature!==signature) pending.current={signature,key:crypto.randomUUID()};
+      const response=await fetch('/api/v1'+path,{
+        method,cache:'no-store',headers:{'Content-Type':'application/json','Idempotency-Key':pending.current.key,
+          'X-Expected-Account':actor,...conditions},body:JSON.stringify(body),
+      });
+      const result=await response.json();
+      if(response.status===202) {
+        setMessage(en?'Still processing. Submit again to check this same request.':'正在处理。再按一次可核对同一请求。');
+        return;
+      }
+      if(!response.ok) {
+        if(response.status<500) pending.current={signature:'',key:''};
+        const messages:Record<number,[string,string]>={
+          401:['请重新登录后再试。','Sign in again to continue.'],
+          403:['你无权替此作者进行该操作。','Only the authorized author can do this.'],
+          404:['来源已撤回，或你无法访问此记录。','The source was withdrawn or is unavailable to you.'],
+          409:['状态有变，请刷新后核对作品、账号与授权。','The state changed. Reload to check the work, account and permissions.'],
+          412:['版本已有变动。请刷新核对后重新确认。','The version changed. Reload, review it and confirm again.'],
+          422:['请核对必填内容与授权后再提交。','Review the required fields and permissions before submitting.'],
+        };
+        const copy=messages[response.status]??['服务暂不可用，可安全重试。','Service temporarily unavailable. You can retry.'];
+        setMessage(copy[en?1:0]);
+        return;
+      }
+      pending.current={signature:'',key:''};
+      return result.data as WriteData;
+    } catch {
+      setMessage(en?'Connection interrupted. Retry to check this request.':'连接中断，可重试核对这次请求。');
+    } finally { active.current=false;setBusy(false); }
+  }
+  return {busy,message,write};
+}
+
+export function WriteMessage({message}:{message:string}) {
+  if(!message) return null;
+  const signIn=message==='请重新登录后再试。'||message==='Sign in again to continue.';
+  const en=message.startsWith('Sign in');
+  return <p role="status">{message}{signIn&&<> <a target="_blank" rel="noreferrer"
+    href={'/'+(en?'en':'zh')+'/login?returnTo='+encodeURIComponent(window.location.pathname)}>
+    {en?'Sign in in a new tab, then retry here.':'在新标签页登录，再回到这里重试。'}</a></>}</p>;
+}

@@ -57,6 +57,11 @@ test('cloud session renews on author pages, operation lookup and withdrawal; rec
     expect(submitted).toMatch(/^[0-9a-f-]{36}$/);
     await expect(page.getByRole('status')).toContainText(submitted!);
 
+    await clearAndSet('provider-unavailable');
+    await page.getByRole('button', {name:'Submit request'}).click();
+    await expect(page).toHaveURL(cloud+'/en/rights?status=unavailable');
+    await expect(page.getByText('Temporarily unavailable. Please try again later.')).toBeVisible();
+
     const lookup = await fetch(cloud+'/api/v1/operations/'+receipt, {headers:{cookie:'potato_session=stale-access; potato_refresh=valid-refresh'}});
     expect(lookup.status).toBe(200);
     expect((await lookup.json()).data.operationId).toBe(receipt);
@@ -93,10 +98,16 @@ test('cloud session renews on author pages, operation lookup and withdrawal; rec
       expect(response?.status()).toBe(200);
       await expect(page.getByText('Your receipt is temporarily unavailable. Reload to check again.')).toBeVisible();
       await expect(page.getByText('Receipt number: '+receipt)).toHaveCount(0);
+      await page.getByRole('button', {name:'Submit request'}).click();
+      await expect(page).toHaveURL(cloud+'/en/rights?status=unavailable');
+      await expect(page.getByText('Temporarily unavailable. Please try again later.')).toBeVisible();
     } finally {
       writeFileSync(control,'resume');
       await expect.poll(async () => (await fetch(origin+'/api/v1/health')).status, {timeout:25000}).toBe(200);
     }
+    // The callback regression checks how this destination is derived from the signed cookie.
+    await page.goto(cloud+'/en/login?error=oauth&returnTo=%2Fzh%2Frights');
+    await expect(page.getByRole('status')).toHaveText('Provider sign-in was interrupted. Use an email code to continue.');
   } finally {
     if (next.exitCode===null && next.signalCode===null) {
       const closed = once(next, 'exit');

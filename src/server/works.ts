@@ -6,7 +6,7 @@ export type Locale = 'zh' | 'en';
 export type Work = {
   id: string; ownerId: string; revision: number; versionId: string; useObjectId: string;
   originalVersionId: string; originalLocale: Locale; originalCredit: string;
-  locale: Locale; stampCode: string; isAi: boolean;
+  locale: Locale; stampCode: string; isAi: boolean; contentKind: string;
   subject: string; reason: string; conclusion: string; credit: string;
 };
 export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusion' | 'credit'> & {
@@ -49,10 +49,11 @@ function signature(value: string): string {
 const publicWork = `
   select w.id, w.owner_id as "ownerId", w.revision, u.id as "useObjectId",
     orig.id as "originalVersionId", orig.locale as "originalLocale", orig.credit as "originalCredit",
-    shown.id as "versionId", shown.locale, shown.stamp_code as "stampCode", shown.is_ai as "isAi", shown.body->>'subject' as subject, shown.body->>'reason' as reason,
-    shown.body->>'conclusion' as conclusion, shown.credit
+    shown.id as "versionId", shown.locale, shown.stamp_code as "stampCode", shown.is_ai as "isAi", shown.content_kind as "contentKind",
+    coalesce(shown.body->>'subject', shown.body->>'text') as subject, coalesce(shown.body->>'reason', '') as reason,
+    coalesce(shown.body->>'conclusion', shown.body->>'text') as conclusion, shown.credit
   from public.works w
-  join public.use_objects u on u.host_work_id = w.id
+  join public.use_objects u on u.host_work_id = w.id and u.kind = 'single'
   join public.content_versions orig on orig.id = w.current_version_id
   join public.sentence_grants og on og.sentence_version_id = orig.id and og.use_object_id = u.id
     and og.purpose = 'display' and og.state = 'granted'
@@ -118,9 +119,9 @@ export async function listWorks(locale: string, limit: number, token?: string) {
 
 type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'withdraw'; id: string; revision: number | null };
 type Intent = {
-  id: string; account_id: string; operation: Action['kind'] | 'rights'; digest: string;
+  id: string; account_id: string; operation: string; digest: string;
   state: 'pending' | 'succeeded' | 'failed'; execution_generation: number;
-  http_status: number | null; error_code: string | null; result_work_id: string | null;
+  http_status: number | null; error_code: string | null; result_work_id: string | null; result_ref: WorkOutcome['data'] | null;
 };
 export type WorkOutcome = {
   status: number; operationId: string;
@@ -132,6 +133,7 @@ async function outcome(intent: Intent): Promise<WorkOutcome> {
   const operationId = intent.id;
   if (intent.state === 'pending') return { status: 202, operationId };
   if (intent.state === 'failed') return { status: intent.http_status!, operationId, code: intent.error_code! };
+  if (intent.result_ref) return {status:intent.http_status!, operationId, data:intent.result_ref};
   if (intent.operation === 'rights') return {status:201, operationId, data:{id:operationId,state:'received'}};
   if (intent.operation === 'withdraw') {
     const id = intent.result_work_id!;
@@ -167,8 +169,8 @@ async function applyAction(client: PoolClient, account: string, action: Action):
   if (action.revision !== rows[0].revision) throw new WorkError(412, 'VERSION_CHANGED');
   if (!['published', 'moderated'].includes(rows[0].state)) throw new WorkError(409, 'STATE_CONFLICT');
   await client.query(`update public.sentence_grants g set state='withdrawn', revision=g.revision+1
-    from public.use_objects u where u.host_work_id=$1 and u.id=g.use_object_id
-      and g.purpose='display' and g.state='granted'`, [action.id]);
+    from public.use_objects u where u.host_work_id=$1 and u.kind='single' and u.id=g.use_object_id
+      and g.speaker_id=$2 and g.purpose='display' and g.state='granted'`, [action.id,account]);
   await client.query("update public.works set state='withdrawn', revision=revision+1 where id=$1", [action.id]);
   return action.id;
 }
@@ -187,9 +189,13 @@ export async function mutateWork(account: string, key: string | null, action: Ac
   if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
   if (action.kind === 'withdraw') {
     if (!validId(action.id)) throw new WorkError(404, 'NOT_FOUND');
-    const owned = await pool().query('select 1 from public.works where id=$1 and owner_id=$2', [action.id, account]);
-    if (!owned.rowCount) {
-      if (await getWork(action.id)) throw new WorkError(403, 'OWNER_REQUIRED');
+    const {rows:[target]} = await pool().query<{owned:boolean;kind:string|null;public_duo:boolean}>(`
+      select w.owner_id=$2 as owned, u.kind, w.state='published' and p.use_object_id is not null as public_duo
+      from public.works w left join public.use_objects u on u.host_work_id=w.id
+      left join public.publications p on u.kind='duo' and p.use_object_id=u.id and p.container_version_id=w.current_version_id
+      where w.id=$1`, [action.id, account]);
+    if (!target?.owned) {
+      if (target?.public_duo || (target?.kind==='single' && await getWork(action.id))) throw new WorkError(403, 'OWNER_REQUIRED');
       throw new WorkError(404, 'NOT_FOUND');
     }
   }
@@ -197,7 +203,20 @@ export async function mutateWork(account: string, key: string | null, action: Ac
   const digest = signature(JSON.stringify(action.kind === 'withdraw'
     ? ['withdraw', action.id, action.revision]
     : publicationFingerprint(action.body)));
-  const identity = [account, action.kind, key];
+  return executeIntent(account, key, action.kind, digest, async client => ({
+    status: action.kind === 'publish' ? 201 : 200,
+    workId: await applyAction(client, account, action),
+  }));
+}
+
+type IntentEffect = {status:200|201; workId?:string; ref?: {id:string; [field:string]:unknown}};
+
+// The claim is visible before the business transaction begins. A failed business check
+// rolls back its writes to the savepoint while retaining the idempotent rejection.
+export async function executeIntent(account:string, key:string|null, operation:string, digest:string,
+  apply:(client:PoolClient)=>Promise<IntentEffect>):Promise<WorkOutcome> {
+  if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
+  const identity = [account, operation, key];
   const inserted = await pool().query<Intent>(`
     insert into public.operation_intents(account_id,operation,intent_key,digest) values ($1,$2,$3,$4)
     on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest]);
@@ -207,9 +226,11 @@ export async function mutateWork(account: string, key: string | null, action: Ac
       where account_id=$1 and operation=$2 and intent_key=$3`, identity)).rows[0];
     if (previous.digest !== digest) throw new WorkError(409, 'INTENT_MISMATCH');
     if (previous.state !== 'pending') return outcome(previous);
-    const takeover = await pool().query<Intent>(`update public.operation_intents
-      set execution_generation=execution_generation+1, lease_until=clock_timestamp()+interval '10 seconds'
-      where id=$1 and state='pending' and lease_until <= clock_timestamp() returning *`, [previous.id]);
+    const takeover = await pool().query<Intent>(`with idle as (
+      select id from public.operation_intents where id=$1 and state='pending' and lease_until<=clock_timestamp()
+      for update skip locked
+    ) update public.operation_intents i set execution_generation=i.execution_generation+1,
+      lease_until=clock_timestamp()+interval '10 seconds' from idle where i.id=idle.id returning i.*`, [previous.id]);
     claim = takeover.rows[0];
     if (!claim) return { status: 202, operationId: previous.id };
   }
@@ -224,17 +245,19 @@ export async function mutateWork(account: string, key: string | null, action: Ac
       await client.query('rollback');
       return outcome(locked);
     }
-    let workId: string | null = null, code: string | null = null;
-    let httpStatus = action.kind === 'publish' ? 201 : 200;
-    try { workId = await applyAction(client, account, action); }
+    await client.query('savepoint operation_effect');
+    let effect: IntentEffect | undefined;
+    let failure: WorkError | undefined;
+    try { effect = await apply(client); }
     catch (error) {
-      // Domain rejections occur before business writes. SQL failures roll back the whole transaction.
       if (!(error instanceof WorkError)) throw error;
-      code = error.code;
-      httpStatus = error.status;
+      await client.query('rollback to savepoint operation_effect');
+      failure = error;
     }
     completed = (await client.query<Intent>(`update public.operation_intents set state=$2, result_work_id=$3,
-      http_status=$4, error_code=$5 where id=$1 returning *`, [claim.id, code ? 'failed' : 'succeeded', workId, httpStatus, code])).rows[0];
+      http_status=$4, error_code=$5, result_ref=$6 where id=$1 returning *`, [claim.id,
+      failure ? 'failed' : 'succeeded', effect?.workId ?? null, failure?.status ?? effect!.status,
+      failure?.code ?? null, effect?.ref ?? null])).rows[0];
     await client.query('commit');
   } catch (error) {
     await client.query('rollback').catch(() => {});

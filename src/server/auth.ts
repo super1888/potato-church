@@ -265,7 +265,7 @@ export function oauthEnabled(provider: string) {
 export function authReturnPath(locale: string, path: unknown) {
   const fallback = '/' + locale + '/compose';
   // Preserve the originating route when a reader changes the sign-in screen's language.
-  if (typeof path === 'string' && /^\/(zh|en)\/(?:rights|compose|works\/[a-f0-9-]{36})$/.test(path)) return path;
+  if (typeof path === 'string' && /^\/(zh|en)\/(?:rights|compose|(?:works|duos)\/[a-f0-9-]{36})$/.test(path)) return path;
   return fallback;
 }
 export async function startOAuth(provider: string, locale: string, returnTo?: string) {
@@ -282,15 +282,24 @@ export async function startOAuth(provider: string, locale: string, returnTo?: st
   (await cookies()).set(names.oauth, seal({ state, verifier, locale, returnTo: authReturnPath(locale, returnTo), expires: Date.now() + 600000 }), cookieOptions(600));
   return url;
 }
+export class OAuthCallbackError extends AuthError {
+  constructor(readonly loginPath: string) { super(400, 'INVALID_CALLBACK'); }
+}
+
 export async function finishOAuth(state: string | null, code: string | null) {
   const jar = await cookies();
-  const info = unseal<{ state: string; verifier: string; locale: string; returnTo: string; expires: number }>(jar.get(names.oauth)?.value);
+  const info = unseal<{state:string; verifier:string; locale:string; returnTo:unknown; expires:number}>(jar.get(names.oauth)?.value);
   jar.delete(names.oauth);
-  if (!state || !code || !info || state !== info.state || info.expires <= Date.now() || !['zh','en'].includes(info.locale)) {
-    throw new AuthError(400, 'INVALID_CALLBACK');
+  if (!info || !Number.isFinite(info.expires) || info.expires <= Date.now() || !['zh','en'].includes(info.locale)) {
+    throw new OAuthCallbackError('/zh/login?error=oauth');
   }
-  await saveCloudSession(await cloud('/token?grant_type=pkce', { auth_code: code, code_verifier: info.verifier }));
-  return authReturnPath(info.locale, info.returnTo);
+  const returnPath = authReturnPath(info.locale, info.returnTo);
+  const failure = new OAuthCallbackError('/' + info.locale + '/login?' + new URLSearchParams({error:'oauth', returnTo:returnPath}));
+  if (!state || !code || state !== info.state) throw failure;
+  try {
+    await saveCloudSession(await cloud('/token?grant_type=pkce', { auth_code: code, code_verifier: info.verifier }));
+  } catch { throw failure; }
+  return returnPath;
 }
 
 export async function authBody(request: Request) {

@@ -1,0 +1,29 @@
+'use client';
+import {useState,type FormEvent} from 'react';
+import {useCommunityWrite,WriteMessage,type Locale} from './write';
+import css from './paper.module.css';
+
+export function ReportWork({workId,locale,actor}:{workId:string;locale:Locale;actor:string}) {
+  const en=locale==='en';
+  const [receipt,setReceipt]=useState('');
+  const {busy,message,write}=useCommunityWrite(locale,actor);
+  async function report(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const field=e.currentTarget.elements.namedItem('reason') as HTMLTextAreaElement;
+    if(!field.value.trim()) {
+      field.setCustomValidity(en?'Describe the reason for your report.':'请填写举报原因。');
+      field.reportValidity();
+      field.focus();
+      field.setCustomValidity('');
+      return;
+    }
+    const result=await write('/reports',{workId,reason:field.value.trim()});
+    if(result?.id) setReceipt(result.id);
+  }
+  return <details className={css.panel}><summary>{en?'Report this work':'举报此作品'}</summary>
+    {receipt?<p role="status">{en?'Report received':'举报已受理'} · {receipt}</p>:<form onSubmit={report} className={css.stack}>
+      <label className={css.field}>{en?'Reason for report':'举报原因'}<textarea required name="reason" maxLength={1500}/></label>
+      <div><button disabled={busy}>{en?'Send report':'提交举报'}</button></div></form>}
+    <WriteMessage message={message}/>
+  </details>;
+}

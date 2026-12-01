@@ -1,4 +1,4 @@
-import { listWorks, mutateWork, WorkError } from '@/src/server/works';
+import { listWorks, mutateWork } from '@/src/server/works';
 import { handle, json, objectBody, writeActor, writeResponse } from './_http';
 
 export const runtime = 'nodejs';
@@ -15,8 +15,6 @@ export function GET(request: Request) {
 export function POST(request: Request) {
   return handle(async () => {
     const actor = await writeActor(request);
-    const expectedAccount = request.headers.get('X-Expected-Account');
-    if (expectedAccount !== null && expectedAccount !== actor) throw new WorkError(409, 'ACCOUNT_CHANGED');
     const body = await objectBody(request);
     return writeResponse(await mutateWork(actor, request.headers.get('Idempotency-Key'), { kind: 'publish', body }));
   });

@@ -7,8 +7,8 @@ export async function lodgeRequest(account:string, key:string, kind:string, deci
   if (review && (!decisionId || !validId(decisionId))) return {status:422};
   if (!review && decisionId) return {status:422};
   if (review) {
-    const eligible = await pool().query(`select 1 from public.editorial_decisions d join public.works w on d.work_id=w.id
-      where d.id=$1 and w.owner_id=$2 and d.operation='takedown'`, [decisionId,account]);
+    const eligible = await pool().query(`select 1 from public.editorial_notice_recipients
+      where decision_id=$1 and account_id=$2`, [decisionId,account]);
     if (!eligible.rowCount) return {status:404};
   }
   const secret=process.env.POTATO_SECRET;

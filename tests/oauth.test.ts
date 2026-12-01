@@ -69,3 +69,29 @@ test('OAuth rejects a disabled provider, mismatched state or expired callback be
   await assert.rejects(finishOAuth(state,'provider-code'),{status:400,code:'INVALID_CALLBACK'});
   assert.equal(calls.mock.callCount(),0);
 });
+
+test('cancelled and failed callbacks restore only the signed login language and return path', async t => {
+  const {GET} = await import('../app/api/v1/auth/callback/route');
+  const jar = oauthFixture(t);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}, {status:503}));
+  const callback = (query:string) => GET(new Request('https://museum.example/api/v1/auth/callback?'+query));
+  for (const cancelled of [true,false]) {
+    const start = await startOAuth('google','en','/zh/rights');
+    const url = new URL(start.searchParams.get('redirect_to')!);
+    const query = new URLSearchParams({state:url.searchParams.get('state')!,locale:'zh',returnTo:'https://untrusted.example'});
+    if (!cancelled) query.set('code','fixture-code');
+    const response = await callback(query.toString());
+    assert.equal(response.status,303);
+    assert.equal(response.headers.get('Location'),'https://museum.example/en/login?error=oauth&returnTo=%2Fzh%2Frights');
+  }
+  for (const cookie of ['absent','damaged','expired']) {
+    if (cookie==='damaged') jar.set('potato_oauth','invalid');
+    if (cookie==='expired') {
+      await startOAuth('google','en','/en/rights');
+      const late = Date.now()+601_000;
+      t.mock.method(Date,'now',()=>late);
+    }
+    const response=await callback('locale=en&returnTo=%2Fen%2Frights');
+    assert.equal(response.headers.get('Location'),'https://museum.example/zh/login?error=oauth');
+  }
+});

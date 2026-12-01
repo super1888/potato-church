@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
 import {expect, type APIResponse, type Locator, type Page, type Request} from '@playwright/test';
-import {evidence, fitsViewport, inboxCode, origin, query, sendCode, test, verifyCode} from './support';
+import {fitsViewport, inboxCode, origin, query, sendCode, test, verifyCode} from './support';
 
 test.use({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
 
@@ -40,7 +39,7 @@ test('试排、过期 OTP 与新码、跨会话双语阅读、受理回执和撤
   await expect(page.getByRole('complementary')).toContainText(content.conclusion);
   await fitsViewport(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({path: join(evidence, 'draft-mobile-390.png'), fullPage: true});
+  await page.screenshot({path: test.info().outputPath('draft-mobile-390.png'), fullPage: true});
   await page.reload();
   await expect(page.getByRole('textbox', {name: '共同点', exact: true})).toHaveValue(content.reason);
   await page.getByRole('button', {name: '登录后发表'}).click();
