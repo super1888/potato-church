@@ -1,0 +1,42 @@
+{
+  "name": "potato-evidence-museum",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "tsx scripts/local.ts dev",
+    "build": "next build",
+    "start": "next start",
+    "preview": "tsx scripts/local.ts preview",
+    "db:pause": "tsx scripts/local.ts pause",
+    "db:resume": "tsx scripts/local.ts resume",
+    "test": "tsx scripts/local.ts test",
+    "test:browser": "tsx scripts/local.ts browser",
+    "typecheck": "tsc --noEmit",
+    "db:seed": "tsx scripts/seed.ts",
+    "rights:inbox": "tsx scripts/rights-inbox.ts"
+  },
+  "dependencies": {
+    "next": "15.5.29",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "next-intl": "^4.16.2",
+    "pg": "^8.16.0",
+    "framer-motion": "^12.23.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "embedded-postgres": "17.12.0-beta.19",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  }
+}

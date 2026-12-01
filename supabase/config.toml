@@ -1,0 +1,30 @@
+project_id = "potato-evidence-museum"
+
+[auth]
+site_url = "env(APP_ORIGIN)"
+additional_redirect_urls = ["env(POTATO_OAUTH_REDIRECT_PATTERN)"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+max_frequency = "1m"
+otp_length = 6
+otp_expiry = 600
+
+[auth.email.smtp]
+enabled = true
+host = "smtp.resend.com"
+port = 465
+user = "resend"
+pass = "env(RESEND_API_KEY)"
+admin_email = "env(RESEND_FROM_EMAIL)"
+sender_name = "Potato Evidence Museum"
+
+[auth.email.template.confirmation]
+subject = "土豆物证档案馆 · Your verification code"
+content_path = "./supabase/templates/otp.html"
+
+[auth.email.template.magic_link]
+subject = "土豆物证档案馆 · Your verification code"
+content_path = "./supabase/templates/otp.html"

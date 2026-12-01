@@ -1,0 +1,10 @@
+.shell{width:min(100% - 32px,800px);margin:clamp(2rem,7vw,5rem) auto;color:#2c221b}
+.paper{position:relative;background:#fffdf7;border:1px solid #9a7b4f;padding:clamp(1.25rem,5vw,3.5rem);box-shadow:4px 6px 0 #e5dbc9;overflow-wrap:anywhere}
+.shell h1{font:600 clamp(1.9rem,5vw,3.4rem)/1.2 Georgia,"Songti SC",serif;margin:.6em 0}
+.shell p,.shell blockquote{font-size:1.04rem;line-height:1.8;margin:1em 0}
+.stamp{display:inline-block;padding:.12rem .65rem;border:1px solid #5b7f3b;letter-spacing:.08em;font-weight:650}
+.paper blockquote{border-inline-start:2px solid #9a7b4f;padding-left:1rem}
+.actions{display:flex;gap:1.2rem;flex-wrap:wrap;align-items:center;margin:1.7rem 0 .5rem}
+.shell a{text-decoration:underline;text-underline-offset:.2em}
+.shell button,.shell select{font:inherit;border:1px solid #2c221b;background:#fffdf7;padding:.6em .8em;color:#2c221b;cursor:pointer}
+.shell :focus-visible{outline:3px solid #2c221b;outline-offset:3px}

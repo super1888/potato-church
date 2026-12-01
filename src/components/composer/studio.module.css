@@ -1,0 +1,47 @@
+.studio,.login { --ink:#2c221b; --paper:#fffdf7; --line:#9a7b4f; color:var(--ink); }
+.studio { width:min(100% - 40px,1080px); margin:30px auto 70px; }
+.back,.rights,.login a,.editor a { color:var(--ink); text-underline-offset:.24em; }
+.back { font-size:.93rem; }
+.pageTitle { max-width:760px; margin:0 0 30px; }
+.pageTitle h1,.login h1,.proof h2 { font:normal clamp(2rem,5.5vw,4rem)/1.12 Georgia,"Songti SC","STSong",serif; overflow-wrap:anywhere; margin:14px 0; }
+.pageTitle p,.login p { line-height:1.65; margin:.55em 0; }
+.columns { display:grid; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr); gap:clamp(22px,6vw,68px); align-items:start; }
+.editor,.login { background:var(--paper); border:1px solid var(--line); padding:clamp(18px,3.3vw,36px); }
+.formTop { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); padding-bottom:13px; margin-bottom:22px; }
+.formTop h2,.oauth h2 { font:600 1.25rem/1.45 Georgia,"Songti SC",serif; margin:0; }
+.formTop span,.ticket small,.rights,.account,.oauth small { font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+.fields { display:grid; gap:16px; }
+.fields label { display:grid; gap:6px; font-weight:600; }
+.fields input,.fields textarea { width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:2px; padding:10px 12px; min-height:44px; background:#fffcf2; color:var(--ink); font:inherit; line-height:1.45; min-width:0; }
+.fields textarea { resize:vertical; }
+.fields input::placeholder,.fields textarea::placeholder { color:#695849; }
+.fields input[aria-invalid=true],.fields textarea[aria-invalid=true] { border:2px solid #704537; }
+.studio :focus-visible,.login :focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+.actions,.oauth form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.editor button,.login button { cursor:pointer; color:var(--ink); border:1px solid var(--line); border-radius:2px; background:transparent; min-height:44px; padding:8px 16px; font:inherit; }
+.editor .primary,.login .primary { background:var(--ink); color:var(--paper); border-color:var(--ink); font-weight:650; }
+.editor button:disabled,.login button:disabled { cursor:default; color:#655d51; background:#e9e4d9; }
+.check { display:flex; gap:10px; align-items:flex-start; margin:18px 0 8px; line-height:1.5; }
+.check input { width:18px; height:18px; accent-color:var(--ink); flex:none; margin-top:3px; }
+.rights { display:inline-block; margin:13px 0 0; }
+.status { min-height:1.35em; font-size:.93rem; line-height:1.5; }
+.proof { position:relative; isolation:isolate; padding:10px; }
+.proof:before { content:''; position:absolute; inset:9px; transform:rotate(1.6deg); background:#e0d3b9; border:1px solid var(--line); z-index:-1; }
+.sheet { position:relative; padding:clamp(16px,3.2vw,32px); background:var(--paper); border:1px solid var(--line); box-shadow:3px 6px 10px #382a1612; overflow-wrap:anywhere; }
+.cardHeader { display:flex; justify-content:space-between; flex-wrap:wrap; gap:5px; border-bottom:1px solid var(--line); padding-bottom:14px; font-size:.875rem; }
+.proof h2 { font-size:clamp(1.8rem,3vw,3rem); margin:32px 0 16px; }
+.proof p { line-height:1.65; white-space:pre-wrap; }
+.conclusion { font-weight:600; }
+.ticket { display:grid; gap:3px; margin-top:40px; padding:16px 0 8px; border-top:1px dashed var(--line); }
+.ticket:after { content:''; display:block; margin:12px 0 -8px; height:5px; background:linear-gradient(135deg,var(--line) 25%,transparent 25%) 0 0 / 8px 8px repeat-x; }
+.login { width:min(100% - 40px,540px); margin:40px auto 70px; box-sizing:border-box; }
+.login h1 { font-size:clamp(2rem,4vw,3rem); }
+.login .fields,.oauth { margin-top:24px; }
+.oauth { border-top:1px dashed var(--line); padding-top:18px; }
+.oauth form { margin:10px 0; }
+@media (max-width:700px) {
+  .studio,.login { width:calc(100% - 28px); margin-top:20px; }
+  .columns { grid-template-columns:minmax(0,1fr); }
+  .proof { padding:2px; }
+  .proof:before { transform:none; }
+}

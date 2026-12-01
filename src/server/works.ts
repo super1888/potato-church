@@ -1,0 +1,244 @@
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { pool } from './db';
+
+export type Locale = 'zh' | 'en';
+export type Work = {
+  id: string; ownerId: string; revision: number; versionId: string; useObjectId: string;
+  originalVersionId: string; originalLocale: Locale; originalCredit: string;
+  locale: Locale; stampCode: string; isAi: boolean;
+  subject: string; reason: string; conclusion: string; credit: string;
+};
+export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusion' | 'credit'> & {
+  displayConsent: true;
+};
+
+export class WorkError extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+export function validId(value: string) {
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+export function isObject(input: unknown): input is Record<string, unknown> {
+  return input !== null && typeof input === 'object' && !Array.isArray(input);
+}
+export function parseSubmission(input: unknown): Submission {
+  if (!isObject(input)) throw new WorkError(400, 'INVALID_BODY');
+  const allowed = ['locale', 'subject', 'reason', 'conclusion', 'credit', 'displayConsent'];
+  if (Object.keys(input).some(k => !allowed.includes(k))) throw new WorkError(422, 'UNKNOWN_FIELD');
+  if (input.locale !== 'zh' && input.locale !== 'en') throw new WorkError(422, 'INVALID_LOCALE');
+  if (input.displayConsent !== true) throw new WorkError(422, 'DISPLAY_CONSENT_REQUIRED');
+  const field = (name: string, max: number) => {
+    const value = input[name];
+    if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
+      throw new WorkError(422, 'INVALID_' + name.toUpperCase());
+    }
+    return value.trim();
+  };
+  return { locale: input.locale, subject: field('subject', 500), reason: field('reason', 4000),
+    conclusion: field('conclusion', 2000), credit: field('credit', 120), displayConsent: true };
+}
+
+function signature(value: string): string {
+  const secret = process.env.POTATO_SECRET;
+  if (!secret) throw new Error('POTATO_SECRET is not configured.');
+  return createHmac('sha256', secret).update(value).digest('hex');
+}
+
+// Both the original and the selected translation need a live display grant.
+const publicWork = `
+  select w.id, w.owner_id as "ownerId", w.revision, u.id as "useObjectId",
+    orig.id as "originalVersionId", orig.locale as "originalLocale", orig.credit as "originalCredit",
+    shown.id as "versionId", shown.locale, shown.stamp_code as "stampCode", shown.is_ai as "isAi", shown.body->>'subject' as subject, shown.body->>'reason' as reason,
+    shown.body->>'conclusion' as conclusion, shown.credit
+  from public.works w
+  join public.use_objects u on u.host_work_id = w.id
+  join public.content_versions orig on orig.id = w.current_version_id
+  join public.sentence_grants og on og.sentence_version_id = orig.id and og.use_object_id = u.id
+    and og.purpose = 'display' and og.state = 'granted'
+  join lateral (
+    select v.* from public.content_versions v
+    join public.work_parts item on item.container_version_id=v.id and item.position=1 and item.sentence_version_id=v.id
+    join public.sentence_grants g on g.sentence_version_id = v.id and g.use_object_id = u.id
+      and g.purpose = 'display' and g.state = 'granted'
+    where v.id = orig.id or (v.source_version_id = orig.id and v.locale = $1)
+    order by (v.id = orig.id) asc, v.seq desc limit 1
+  ) shown on true
+  where w.state = 'published' and orig.stamp_code = 'fiction' and orig.author_kind = 'human'`;
+
+export async function getWork(id: string, locale?: string): Promise<Work | null> {
+  if (!validId(id)) return null;
+  const result = await pool().query<Work>(publicWork + ' and w.id = $2', [locale ?? null, id]);
+  return result.rows[0] ?? null;
+}
+
+export async function getFeaturedWorks(locale?: string): Promise<Work[]> {
+  const result = await pool().query<Work>(publicWork + `
+    and exists (select 1 from public.rank_evidence e where e.canonical_work_id = w.id
+                and e.source_kind = 'featured' and e.status = 'accepted' and e.source_version_id = orig.id)
+    order by w.id limit 50`, [locale ?? null]);
+  return result.rows;
+}
+
+type Cursor = { locale: string; last: string; id: string; expiry: number };
+function readCursor(token: string, locale: string): Cursor {
+  try {
+    const [payload, mac, extra] = token.split('.');
+    if (extra !== undefined || mac?.length !== 64 || !payload || payload.length > 1000) throw Error();
+    const actual = Buffer.from(mac);
+    const expected = Buffer.from(signature('page:' + payload));
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw Error();
+    const cursor = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (cursor.locale !== locale || !validId(cursor.id) || typeof cursor.last !== 'string' ||
+        !Number.isFinite(cursor.expiry) || cursor.expiry <= Date.now()) throw Error();
+    return cursor;
+  } catch { throw new WorkError(400, 'INVALID_CURSOR'); }
+}
+
+export async function listWorks(locale: string, limit: number, token?: string) {
+  if (locale && locale !== 'en' && locale !== 'zh') throw new WorkError(400, 'INVALID_LOCALE');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new WorkError(400, 'INVALID_LIMIT');
+  const cursor = token ? readCursor(token, locale) : null;
+  // The row-value boundary keeps new publications ahead of subsequent pages. Preserve PG microseconds.
+  const result = await pool().query<Work & { orderedAt: string }>(`
+    select p.*, to_char(w.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "orderedAt"
+    from (${publicWork}) p join public.works w on w.id = p.id
+    where $2::timestamptz is null or (w.published_at, w.id) < ($2, $3::uuid)
+    order by w.published_at desc, w.id desc limit $4`, [locale || null, cursor?.last, cursor?.id, limit + 1]);
+  const rows = result.rows.slice(0, limit);
+  let nextCursor: string | null = null;
+  if (result.rows.length > limit) {
+    const last = rows[rows.length - 1];
+    const payload = Buffer.from(JSON.stringify({ last: last.orderedAt, id: last.id, locale,
+      expiry: cursor?.expiry ?? Date.now() + 86400000 })).toString('base64url');
+    nextCursor = payload + '.' + signature('page:' + payload);
+  }
+  return { items: rows.map(({ orderedAt: _time, ...work }) => work), nextCursor };
+}
+
+type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'withdraw'; id: string; revision: number | null };
+type Intent = {
+  id: string; account_id: string; operation: Action['kind'] | 'rights'; digest: string;
+  state: 'pending' | 'succeeded' | 'failed'; execution_generation: number;
+  http_status: number | null; error_code: string | null; result_work_id: string | null;
+};
+export type WorkOutcome = {
+  status: number; operationId: string;
+  data?: Partial<Work> & { id: string; state?: string; sharePath?: string };
+  code?: string;
+};
+
+async function outcome(intent: Intent): Promise<WorkOutcome> {
+  const operationId = intent.id;
+  if (intent.state === 'pending') return { status: 202, operationId };
+  if (intent.state === 'failed') return { status: intent.http_status!, operationId, code: intent.error_code! };
+  if (intent.operation === 'rights') return {status:201, operationId, data:{id:operationId,state:'received'}};
+  if (intent.operation === 'withdraw') {
+    const id = intent.result_work_id!;
+    const {rows} = await pool().query<{state:string; revision:number}>('select state, revision from public.works where id=$1', [id]);
+    return { status: 200, operationId, data: { id, state: rows[0].state, revision: rows[0].revision } };
+  }
+  const data = await getWork(intent.result_work_id!);
+  if (!data) return { status: 410, operationId, code: 'WORK_WITHDRAWN' };
+  return { status: 201, operationId, data: { ...data, sharePath: '/' + data.originalLocale + '/works/' + data.id } };
+}
+
+export async function getOperation(account: string, id: string) {
+  if (!validId(id)) throw new WorkError(404, 'NOT_FOUND');
+  const { rows } = await pool().query<Intent & { retryable: boolean }>(`
+    select *, state='pending' and lease_until <= clock_timestamp() as retryable
+    from public.operation_intents where id=$1 and account_id=$2`, [id, account]);
+  if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
+  const current = await outcome(rows[0]);
+  return { operationId: id, state: rows[0].state, status: current.status, result: current.data, code: current.code, retryable: rows[0].retryable };
+}
+
+async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {
+  if (action.kind === 'publish') {
+    const {locale, subject, reason, conclusion, credit} = parseSubmission(action.body);
+    const id = randomUUID();
+    await client.query('insert into public.accounts(id) values ($1) on conflict (id) do nothing', [account]);
+    await client.query('select public.create_s1_work($1,$2,$3,$4,$5,$6,$7)', [id, account, locale, subject, reason, conclusion, credit]);
+    return id;
+  }
+  const { rows } = await client.query('select state, revision from public.works where id=$1 and owner_id=$2 for update', [action.id, account]);
+  if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
+  if (action.revision === null) throw new WorkError(428, 'VERSION_REQUIRED');
+  if (action.revision !== rows[0].revision) throw new WorkError(412, 'VERSION_CHANGED');
+  if (!['published', 'moderated'].includes(rows[0].state)) throw new WorkError(409, 'STATE_CONFLICT');
+  await client.query(`update public.sentence_grants g set state='withdrawn', revision=g.revision+1
+    from public.use_objects u where u.host_work_id=$1 and u.id=g.use_object_id
+      and g.purpose='display' and g.state='granted'`, [action.id]);
+  await client.query("update public.works set state='withdrawn', revision=revision+1 where id=$1", [action.id]);
+  return action.id;
+}
+
+function publicationFingerprint(body: Record<string, unknown>): unknown[] {
+  const fields = ['locale', 'subject', 'reason', 'conclusion', 'credit', 'displayConsent'];
+  const values = fields.map(field => {
+    const value = body[field];
+    return typeof value === 'string' && field !== 'locale' ? value.trim() : value;
+  });
+  const extras = Object.keys(body).filter(key => !fields.includes(key)).sort().map(key => [key, body[key]]);
+  return ['publish', ...values, ...extras];
+}
+
+export async function mutateWork(account: string, key: string | null, action: Action): Promise<WorkOutcome> {
+  if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
+  if (action.kind === 'withdraw') {
+    if (!validId(action.id)) throw new WorkError(404, 'NOT_FOUND');
+    const owned = await pool().query('select 1 from public.works where id=$1 and owner_id=$2', [action.id, account]);
+    if (!owned.rowCount) {
+      if (await getWork(action.id)) throw new WorkError(403, 'OWNER_REQUIRED');
+      throw new WorkError(404, 'NOT_FOUND');
+    }
+  }
+  // Canonicalize only representation. Validate required fields after a matching intent has been resolved.
+  const digest = signature(JSON.stringify(action.kind === 'withdraw'
+    ? ['withdraw', action.id, action.revision]
+    : publicationFingerprint(action.body)));
+  const identity = [account, action.kind, key];
+  const inserted = await pool().query<Intent>(`
+    insert into public.operation_intents(account_id,operation,intent_key,digest) values ($1,$2,$3,$4)
+    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest]);
+  let claim = inserted.rows[0];
+  if (!claim) {
+    const previous = (await pool().query<Intent>(`select * from public.operation_intents
+      where account_id=$1 and operation=$2 and intent_key=$3`, identity)).rows[0];
+    if (previous.digest !== digest) throw new WorkError(409, 'INTENT_MISMATCH');
+    if (previous.state !== 'pending') return outcome(previous);
+    const takeover = await pool().query<Intent>(`update public.operation_intents
+      set execution_generation=execution_generation+1, lease_until=clock_timestamp()+interval '10 seconds'
+      where id=$1 and state='pending' and lease_until <= clock_timestamp() returning *`, [previous.id]);
+    claim = takeover.rows[0];
+    if (!claim) return { status: 202, operationId: previous.id };
+  }
+
+  const client = await pool().connect();
+  let completed: Intent;
+  try {
+    await client.query('begin');
+    // A replacement generation cannot pass this lock while business effects are still committing.
+    const locked = (await client.query<Intent>('select * from public.operation_intents where id=$1 for update', [claim.id])).rows[0];
+    if (locked.state !== 'pending' || locked.execution_generation !== claim.execution_generation) {
+      await client.query('rollback');
+      return outcome(locked);
+    }
+    let workId: string | null = null, code: string | null = null;
+    let httpStatus = action.kind === 'publish' ? 201 : 200;
+    try { workId = await applyAction(client, account, action); }
+    catch (error) {
+      // Domain rejections occur before business writes. SQL failures roll back the whole transaction.
+      if (!(error instanceof WorkError)) throw error;
+      code = error.code;
+      httpStatus = error.status;
+    }
+    completed = (await client.query<Intent>(`update public.operation_intents set state=$2, result_work_id=$3,
+      http_status=$4, error_code=$5 where id=$1 returning *`, [claim.id, code ? 'failed' : 'succeeded', workId, httpStatus, code])).rows[0];
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback').catch(() => {});
+    throw error;
+  } finally { client.release(); }
+  return outcome(completed);
+}
