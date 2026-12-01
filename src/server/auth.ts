@@ -1,3 +1,4 @@
+import {officialAiId} from './official-ai';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { NextResponse } from 'next/server';
@@ -82,6 +83,7 @@ async function readCloudSession(response: Response) {
   if (!response.ok) throw new AuthError(response.status === 429 ? 429 : response.status >= 500 ? 503 : 400,
     response.status === 429 ? 'RATE_LIMIT' : response.status >= 500 ? 'AUTH_UNAVAILABLE' : 'INVALID_CODE');
   const value: CloudSession = await response.json();
+  if (typeof value.user?.id==='string' && value.user.id.toLowerCase()===officialAiId) throw new AuthError(403,'LOGIN_REQUIRED');
   if (!value.access_token || !value.refresh_token || !value.user?.id || !value.user.email) {
     throw new AuthError(503, 'AUTH_UNAVAILABLE');
   }
@@ -103,7 +105,7 @@ export async function cloudAccount(token: string): Promise<Account | null> {
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new AuthError(503, 'AUTH_UNAVAILABLE');
   const account: Account = await response.json();
-  return account.id && account.email ? { id: account.id, email: account.email } : null;
+  return typeof account.id==='string' && account.id && account.id.toLowerCase()!==officialAiId && account.email ? { id: account.id, email: account.email } : null;
 }
 export async function exchangeRefresh(token: string) {
   const response = await cloud('/token?grant_type=refresh_token', {refresh_token: token});
@@ -117,7 +119,7 @@ export async function currentAccount(renew = false): Promise<Account | null> {
     if (!token || !(await localMode())) return null;
     const { rows } = await pool().query<Account>(`select u.id, u.email from potato_local.sessions s
       join auth.users u on u.id=s.account_id where s.token_hash=$1 and s.expires_at>now()`, [digest('session', token)]);
-    return rows[0] || null;
+    return rows[0]?.id===officialAiId ? null : rows[0] || null;
   }
   const account = token ? await cloudAccount(token) : null;
   // Route Handlers can persist rotated cookies; read-only Server Components use middleware.
@@ -265,7 +267,7 @@ export function oauthEnabled(provider: string) {
 export function authReturnPath(locale: string, path: unknown) {
   const fallback = '/' + locale + '/compose';
   // Preserve the originating route when a reader changes the sign-in screen's language.
-  if (typeof path === 'string' && /^\/(zh|en)\/(?:rights|compose|(?:works|duos)\/[a-f0-9-]{36})$/.test(path)) return path;
+  if (typeof path === 'string' && /^\/(zh|en)\/(?:rights|compose|admin\/ai-budget|(?:works|duos)\/[a-f0-9-]{36})$/.test(path)) return path;
   return fallback;
 }
 export async function startOAuth(provider: string, locale: string, returnTo?: string) {

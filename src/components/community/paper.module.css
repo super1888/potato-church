@@ -38,3 +38,7 @@
 .duoSheet::before{content:"";position:absolute;left:1.2rem;top:-.42rem;width:3rem;height:.8rem;border:1px solid var(--brass);background:var(--field);transform:rotate(-4deg);pointer-events:none}
 .duoSheet:nth-child(even)::before{left:auto;right:1.2rem;transform:rotate(3deg)}
 .duoSheet::after{content:"";position:absolute;bottom:-.3rem;left:-1px;right:-1px;height:.3rem;background:linear-gradient(135deg,var(--photo-paper) 35%,var(--brass) 36% 43%,transparent 44%) left top/9px 100% repeat-x;pointer-events:none}
+
+.aiStamp{display:inline-block;padding:.22rem .6rem;color:var(--ink);background:var(--paper);border:3px double var(--ink);font-family:var(--serif);font-weight:700}
+.panel{min-inline-size:0}
+.panel .field{margin-block:.8rem;max-width:22rem}

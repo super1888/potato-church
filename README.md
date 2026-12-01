@@ -37,7 +37,38 @@
 
 在两个独立的浏览器会话用不同邮箱登录。甲发表一件作品后，将来源页发给乙。乙可接原话、评论、附议、提出有理由的反例或加上自己的话转发。回到甲的来源页可以看到乙的本地词、署名与所接版本。作者在来源页可发表改版，或分别关闭后续接龙与新互动提醒。举报和编辑通知仍可用。
 
-从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。在两人的私有预览中，仍有源站展示许可的候选句会列出原话与署名。组卡者从双方各选至少一句，选句之间有有效引用关系，且每句均获本卡展示许可后，可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。整卡撤回或撤展后，双方仍可从「打开档案」撤回本人的剩余授权。导出与 AI 的授权状态可在此片检查，实际生成分别排在 S5 和 S3。
+从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。在两人的私有预览中，仍有源站展示许可的候选句会列出原话与署名。组卡者从双方各选至少一句，选句之间有有效引用关系，且每句均获本卡展示许可后，可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。整卡撤回或撤展后，双方仍可从「打开档案」撤回本人的剩余授权。题跋在 S3 按两位表达者的许可生成。制卡导出排在 S5。
+
+### S3 双人题跋与预算管理
+
+在双人卡管理页，两位作者分别为本人原句开启「提交给土豆神」。任一参与者可各选至少一句及题跋语言。成功后，题跋进入私有试排，附有「AI 生成」标识。组卡者在公开选句区选齐来源并勾选题跋，即为本卡签发官方展示许可。导出许可单独管理。生成新试排后，原公开版本持续可读，直至组卡者重新公开。真人原句的撤回会影响所依赖题跋的展示与导出。
+
+**首次配置。** 迁移初始化个人上限为每日 15 次，全站调用开关关闭。用受控维护连接将已核实的管理员账号 UUID（本人登录后可从同源的 `/api/v1/auth/session` 查看）登记到 `public.ai_budget_admins(account_id)`。例如在维护端用参数化语句 `INSERT INTO public.ai_budget_admins(account_id) VALUES ($1)` 任命，撤职时按同一账号删除。日常 Web 角色可读名单和读写预算配置，无名单写权限。预算管理身份与编辑复核身份分别任命。
+
+管理员登录后打开 `/zh/admin/ai-budget` 或 `/en/admin/ai-budget`。填写部署的精确模型名、个人次数、全站每日 Token 与金额、输入／输出两项单价及单次最坏输入／输出 Token，保存时校验配置修订。金额用整数微美元，单价用每百万 Token 的微美元。一次最坏费用为输入与输出分别乘单价、求和再除以一百万，向上取整到一微美元。服务端按配置预留最坏值，成功后按实际用量结算。UTC 00:00 开启新的日账本，跨日返回仍结入预留日。
+
+**本地演练。** `npm run dev` 使用官方 SDK 和确定性本地协议桩，模型名为 `potato-local`。下面是仅供本地的完整配置，可保存为工作区外的 `budget-local.json`，也可把相同数值填入管理页。
+
+```json
+{
+  "model_id": "potato-local", "enabled": true, "account_daily_limit": 15,
+  "site_token_limit": "1000000", "site_cost_limit_micros": "1000000",
+  "input_price_micros_per_million": "1000000", "output_price_micros_per_million": "2000000",
+  "max_input_tokens": 4096, "max_output_tokens": 256
+}
+```
+
+在可信终端配置 `POTATO_ADMIN_ID` 为已任命账号。启动本地服务时，CLI 可读取同一台机器的本地连接配置。托管维护端另需 `DATABASE_URL` 与服务端使用的 `POTATO_SECRET`。先用 `show` 读取当前修订，修改时用该修订及新生成的 UUID 意图键替换示例参数。更新允许仅传变更字段。核对同一次写入结果时沿用原参数和原键。
+
+```sh
+node --import tsx scripts/ai-budget.ts show
+node --import tsx scripts/ai-budget.ts set EXPECTED_REVISION INTENT_UUID /path/to/budget-local.json
+node --import tsx scripts/ai-budget.ts disable EXPECTED_REVISION INTENT_UUID
+```
+
+**真实模型。** 在服务器配置 `OPENAI_BASE_URL`（HTTPS Chat Completions API 根地址）、`OPENAI_API_KEY` 和 `OPENAI_MODEL`。启用前核实目标模型和供应商的实际计费口径，包含消息封装、隐藏开销、输出上限及用量回执。用供应商能保证的最坏计费输入和输出设置上界，并核对项目的供应商侧消费限制。模型与价目不符、任一必要上界或费率为零、无法确认最坏费用时保持熔断。配置修改立即约束新请求，尚未派送的旧配置预留在派送前释放，已派送的调用保留原日与费率。
+
+**异常回执。** 个人次数用尽返回 429，题跋面板按浏览器时区显示恢复时刻。站级熔断返回 503，真人卡可照常发布。已派送但超时、用量存疑或回执缺失时，操作进入 `reconciling`，保留该次及最坏预算。维护者可按 `ai_reservations.operation_id` 查询预留日、状态、最坏预算及可用的供应商回执编号，并与上游账单核对。同意图重试、查询及刷新均复用原请求。仓内不自动退款或重新派送结果不明的付费调用。
 
 ### 编辑处置与独立复核
 
@@ -73,4 +104,4 @@ Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>
 
 Supabase Auth 的 [SMTP 配置](supabase/config.toml) 与[双语邮件模板](supabase/templates/otp.html)使用 Resend 经验证的发件域。按域名实际记录完成 SPF、DKIM、DMARC。本地模式只监听环回地址。Vercel 的 [计算区域和每日探活](vercel.json) 已在仓库配置。真实邮件投递、域名和跨境网络在 04 验收时验证。
 
-[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [灵感与样例附录](docs/ideas.md)
+[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [03 S3 自测](docs/03-development/s3-record.md) · [灵感与样例附录](docs/ideas.md)

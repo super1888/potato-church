@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
 import {expect,type Page} from '@playwright/test';
-import {evidence,fitsViewport,origin,query,sendCode,test,verifyCode} from './support';
+import {fitsViewport,origin,query,sendCode,test,verifyCode} from './support';
 
 async function openDetails(page:Page,label:string) {
   // Use the summary itself so its accessible activation also works on a touch viewport.
@@ -100,7 +99,7 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await b.setViewportSize({width:390,height:844});
     await expect(b.getByRole('checkbox',{name:'Site display',exact:true}).nth(1)).not.toBeChecked();
     await fitsViewport(b);
-    await b.screenshot({path:join(evidence,'duo-permissions-390.png'),fullPage:true});
+    await b.screenshot({path:test.info().outputPath('duo-permissions-390.png'),fullPage:true});
     const uses=b.getByRole('heading',{name:'Permissions for this card'}).locator('..');
     await expect(uses).toContainText('Card exportNot granted');
     await expect(uses).toContainText('Submit to Potato God AINot granted');
@@ -120,7 +119,7 @@ test('two authors arrange selected lines, grant only their own uses and read the
     expect(html).toContain('我家叫洋芋。');
     expect(html.includes('我家灶前叫它山药蛋。')!==html.includes('My lunch-hour potato is ready.')).toBe(true);
     await fitsViewport(page);
-    await page.screenshot({path:join(evidence,'duo-published-1280.png'),fullPage:true});
+    await page.screenshot({path:test.info().outputPath('duo-published-1280.png'),fullPage:true});
 
     await b.reload();
     await expect(uses).toContainText('Site displayGranted');

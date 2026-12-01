@@ -99,6 +99,21 @@ test('0009 published selections upgrade without losing history, residual grants 
       sentenceVersionIds:[ids[0],ids[1]]});
     assert.equal(recovered.status,200);
     assert.deepEqual((await getDuoByWork(single.id,null))?.parts.map(p=>p.text),['The moon is a tuber.','Mine ripens at noon.']);
+
+    // Upgrade a populated 0010 archive, including one repaired and republished card.
+    const beforeS3=await history();
+    const visibleBefore=await getDuoByWork(single.id,null);
+    for(const file of migrations.filter(file=>file>='202612010011')) await db.query(sql(file));
+    const afterS3=await history();
+    for(const [index,before] of beforeS3.entries()) {
+      // A later migration may add nullable columns to an old table. Compare every pre-existing field.
+      const oldFields=Object.keys(before[0]?.record??{});
+      const project=(rows:typeof before)=>rows.map(({record})=>JSON.stringify(oldFields.map(k=>record[k]))).sort();
+      assert.deepEqual(project(afterS3[index]),project(before));
+    }
+    assert.deepEqual(await getDuoByWork(single.id,null),visibleBefore);
+    const defaults=await db.query('select enabled,account_daily_limit,site_token_limit from public.ai_budget_config');
+    assert.deepEqual(defaults.rows,[{enabled:false,account_daily_limit:15,site_token_limit:'0'}]);
   } finally {
     await pool().end();
     process.env.DATABASE_URL=connection;

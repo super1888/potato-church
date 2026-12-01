@@ -28,6 +28,14 @@ export function useCommunityWrite(locale:Locale, actor:string) {
       }
       if(!response.ok) {
         if(response.status<500) pending.current={signature:'',key:''};
+        if(result.error?.code==='BUDGET_ADMIN_REQUIRED') {
+          setMessage(en?'Administrator access is required.':'此操作需要预算管理员权限。');
+          return;
+        }
+        if(result.error?.code==='INVALID_BUDGET_FIELD') {
+          setMessage(en?'Check the model name and the integer limits or rates.':'请核对模型名，以及以非负整数填写的额度与费率。');
+          return;
+        }
         if(result.error?.code==='RELATED_SENTENCES_REQUIRED') {
           setMessage(en?'Choose lines connected by a recorded response.':'请选取由接话或引用连接起来的语句。');
           return;

@@ -9,11 +9,15 @@ function canonical(value:unknown):unknown {
   return value;
 }
 
-export async function runIntent(account:string, key:string|null, operation:string, input:unknown,
-  apply:(db:PoolClient)=>Promise<{status:200|201;data:{id:string;[field:string]:unknown}}>):Promise<WorkOutcome> {
+export function intentDigest(operation:string,input:unknown) {
   const secret=process.env.POTATO_SECRET;
   if (!secret) throw new Error('POTATO_SECRET is not configured.');
-  const digest=createHmac('sha256',secret).update(JSON.stringify([operation,canonical(input)])).digest('hex');
+  return createHmac('sha256',secret).update(JSON.stringify([operation,canonical(input)])).digest('hex');
+}
+
+export async function runIntent(account:string, key:string|null, operation:string, input:unknown,
+  apply:(db:PoolClient)=>Promise<{status:200|201;data:{id:string;[field:string]:unknown}}>):Promise<WorkOutcome> {
+  const digest=intentDigest(operation,input);
   return executeIntent(account,key,operation,digest,async db => {
     await db.query('insert into public.accounts(id) values($1) on conflict do nothing',[account]);
     const {status,data}=await apply(db);

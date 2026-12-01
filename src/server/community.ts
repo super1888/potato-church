@@ -1,3 +1,4 @@
+import {isOfficialByline} from './official-ai';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {runIntent} from './s2-intents';
@@ -65,7 +66,9 @@ function authoredLine(body:Body,kind:Interaction) {
   const text=textField(body,'text',2000);
   const required=kind==='reply' || kind==='challenge';
   const reason=required || body.reason!==undefined && body.reason!=='' ? textField(body,'reason',4000) : undefined;
-  return {locale:body.locale as Locale,credit:textField(body,'credit',120),payload:reason?{text,reason}:{text}};
+  const credit=textField(body,'credit',120);
+  if (isOfficialByline(credit)) throw new WorkError(422,'RESERVED_BYLINE');
+  return {locale:body.locale as Locale,credit,payload:reason?{text,reason}:{text}};
 }
 
 async function insertVersion(db:PoolClient,workId:string,objectId:string,account:string,
@@ -129,7 +132,7 @@ export function mutateCommunity(account:string,key:string|null,operation:Communi
             select 1 from public.sentence_grants g where g.sentence_version_id=w.current_version_id and g.use_object_id=u.id
               and g.purpose='display' and g.state='granted'))))
           or (u.kind='duo' and w.state='published' and exists (
-            select 1 from public.publications p where p.use_object_id=u.id and p.container_version_id=w.current_version_id))
+            select 1 from public.publications p where p.use_object_id=u.id))
         )`,[id,account]);
       if (!allowedTarget.rowCount) throw new WorkError(404,'NOT_FOUND');
       allowed(body,['workId','reason']);

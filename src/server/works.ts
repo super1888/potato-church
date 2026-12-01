@@ -1,6 +1,8 @@
+import {isOfficialByline} from './official-ai';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool, validId } from './db';
+import { readInscriptionResult } from './ai-card';
 import { getDuoByWork, getGrantResult } from './grant-reads';
 export { validId } from './db';
 
@@ -34,8 +36,10 @@ export function parseSubmission(input: unknown): Submission {
     }
     return value.trim();
   };
+  const credit=field('credit',120);
+  if (isOfficialByline(credit)) throw new WorkError(422,'RESERVED_BYLINE');
   return { locale: input.locale, subject: field('subject', 500), reason: field('reason', 4000),
-    conclusion: field('conclusion', 2000), credit: field('credit', 120), displayConsent: true };
+    conclusion: field('conclusion', 2000), credit, displayConsent: true };
 }
 
 function signature(value: string): string {
@@ -117,9 +121,9 @@ export async function listWorks(locale: string, limit: number, token?: string) {
 }
 
 type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'withdraw'; id: string; revision: number | null };
-type Intent = {
+export type Intent = {
   id: string; account_id: string; operation: string; digest: string;
-  state: 'pending' | 'succeeded' | 'failed'; execution_generation: number;
+  lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; execution_generation: number;
   http_status: number | null; error_code: string | null; result_work_id: string | null; result_ref: WorkOutcome['data'] | null;
 };
 export type WorkOutcome = {
@@ -128,14 +132,27 @@ export type WorkOutcome = {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
     objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
   };
-  code?: string;
+  code?: string; resetAt?:string;
 };
 
-async function outcome(intent: Intent): Promise<WorkOutcome> {
+function receiptState(intent:Intent) {
+  if (intent.state==='dispatching') return intent.lease_expired ? 'reconciling' : 'pending';
+  return intent.state;
+}
+
+export async function outcome(intent: Intent): Promise<WorkOutcome> {
   const operationId = intent.id;
-  if (intent.state === 'pending') return { status: 202, operationId };
-  if (intent.state === 'failed') return { status: intent.http_status!, operationId, code: intent.error_code! };
+  const state=receiptState(intent);
+  if (state === 'pending') return intent.operation==='ai_request'
+    ? {status:202,operationId,data:{id:operationId,state:'pending'}} : {status:202,operationId};
+  if (state === 'reconciling') return {status:202,operationId,data:{id:operationId,state:'reconciling'}};
+  if (intent.state === 'failed') return {status:intent.http_status!,operationId,code:intent.error_code!,
+    ...(intent.reset_at ? {resetAt:intent.reset_at.toISOString()} : {})};
   const ref = intent.result_ref;
+  if (intent.operation==='ai_request' && ref?.useObjectId) {
+    const data=await readInscriptionResult(intent.account_id,ref.useObjectId,ref.id);
+    return data ? {status:201,operationId,data} : {status:410,operationId,code:'WORK_WITHDRAWN'};
+  }
   if (intent.operation === 'set_grant' && ref) {
     const data = await getGrantResult(intent.account_id,ref.id);
     return data ? {status:200,operationId,data} : {status:404,operationId,code:'NOT_FOUND'};
@@ -167,11 +184,12 @@ async function outcome(intent: Intent): Promise<WorkOutcome> {
 export async function getOperation(account: string, id: string) {
   if (!validId(id)) throw new WorkError(404, 'NOT_FOUND');
   const { rows } = await pool().query<Intent & { retryable: boolean }>(`
-    select *, state='pending' and lease_until <= clock_timestamp() as retryable
+    select *, lease_until<=clock_timestamp() as lease_expired,
+      state='pending' and lease_until<=clock_timestamp() as retryable
     from public.operation_intents where id=$1 and account_id=$2`, [id, account]);
   if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
   const current = await outcome(rows[0]);
-  return { operationId: id, operation: rows[0].operation, state: rows[0].state, status: current.status, result: current.data, code: current.code, retryable: rows[0].retryable };
+  return { operationId: id, operation: rows[0].operation, state: receiptState(rows[0]), status: current.status, result: current.data, code: current.code, resetAt:current.resetAt, retryable: rows[0].retryable };
 }
 
 async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {
@@ -211,7 +229,7 @@ export async function mutateWork(account: string, key: string | null, action: Ac
     const {rows:[target]} = await pool().query<{owned:boolean;kind:string|null;public_duo:boolean}>(`
       select w.owner_id=$2 as owned, u.kind, w.state='published' and p.use_object_id is not null as public_duo
       from public.works w left join public.use_objects u on u.host_work_id=w.id
-      left join public.publications p on u.kind='duo' and p.use_object_id=u.id and p.container_version_id=w.current_version_id
+      left join public.publications p on u.kind='duo' and p.use_object_id=u.id
       where w.id=$1`, [action.id, account]);
     if (!target?.owned) {
       if (target?.public_duo || (target?.kind==='single' && await getWork(action.id))) throw new WorkError(403, 'OWNER_REQUIRED');
@@ -230,10 +248,7 @@ export async function mutateWork(account: string, key: string | null, action: Ac
 
 type IntentEffect = {status:200|201; workId?:string; ref?: {id:string; [field:string]:unknown}};
 
-// The claim is visible before the business transaction begins. A failed business check
-// rolls back its writes to the savepoint while retaining the idempotent rejection.
-export async function executeIntent(account:string, key:string|null, operation:string, digest:string,
-  apply:(client:PoolClient)=>Promise<IntentEffect>):Promise<WorkOutcome> {
+export async function claimIntent(account:string,key:string|null,operation:string,digest:string):Promise<{claim:Intent}|{receipt:Intent}> {
   if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
   const identity = [account, operation, key];
   const inserted = await pool().query<Intent>(`
@@ -241,19 +256,29 @@ export async function executeIntent(account:string, key:string|null, operation:s
     on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest]);
   let claim = inserted.rows[0];
   if (!claim) {
-    const previous = (await pool().query<Intent>(`select * from public.operation_intents
+    const previous = (await pool().query<Intent>(`select *,lease_until<=clock_timestamp() as lease_expired from public.operation_intents
       where account_id=$1 and operation=$2 and intent_key=$3`, identity)).rows[0];
     if (previous.digest !== digest) throw new WorkError(409, 'INTENT_MISMATCH');
-    if (previous.state !== 'pending') return outcome(previous);
+    if (previous.state !== 'pending') return {receipt:previous};
     const takeover = await pool().query<Intent>(`with idle as (
       select id from public.operation_intents where id=$1 and state='pending' and lease_until<=clock_timestamp()
       for update skip locked
     ) update public.operation_intents i set execution_generation=i.execution_generation+1,
       lease_until=clock_timestamp()+interval '10 seconds' from idle where i.id=idle.id returning i.*`, [previous.id]);
     claim = takeover.rows[0];
-    if (!claim) return { status: 202, operationId: previous.id };
+    if (!claim) return {receipt:previous};
   }
 
+  return {claim};
+}
+
+// The claim is visible before the business transaction begins. A failed business check
+// rolls back its writes to the savepoint while retaining the idempotent rejection.
+export async function executeIntent(account:string, key:string|null, operation:string, digest:string,
+  apply:(client:PoolClient)=>Promise<IntentEffect>):Promise<WorkOutcome> {
+  const result=await claimIntent(account,key,operation,digest);
+  if ('receipt' in result) return outcome(result.receipt);
+  const {claim}=result;
   const client = await pool().connect();
   let completed: Intent;
   try {

@@ -53,7 +53,14 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
   const migrations = (await query('select name from public.local_migrations order by name')).rows
     .map(row => String(row.name));
   expect(migrations).toEqual(readdirSync('supabase/migrations').filter(name => name.endsWith('.sql')).sort());
+  const chunkDir='.next/static/chunks';
+  const clientScripts=readdirSync(chunkDir,{recursive:true,encoding:'utf8'}).filter(name=>name.endsWith('.js'));
+  expect(clientScripts.length).toBeGreaterThan(0);
+  for(const script of clientScripts) {
+    expect(readFileSync(join(chunkDir,script),'utf8'),script).not.toMatch(/dangerouslyAllowBrowser|OPENAI_API_KEY|offline-protocol-stub/);
+  }
   const report = {
+    clientScriptsCheckedForSdk:clientScripts.length,
     buildId: readFileSync('.next/BUILD_ID', 'utf8').trim(), browser: browser.version(),
     viewport: '1280×800 CSS px', limitBytes: 150000, postgresMigrations: migrations,
     method: 'Production next start on loopback. Fresh Chromium context per locale with CDP network cache disabled. All external .js response bodies actually fetched through network idle, summed by Resource Timing encodedBodySize. Inline script text (including hydration) is compressed together using Node gzip as a separate estimate of its share of the HTML. Headers and non-script HTML are excluded. This is a local transfer budget check, not field p75.',
