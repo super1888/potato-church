@@ -1,6 +1,6 @@
 # 土豆神教 · 灵感与样例附录
 
-这里收藏可以用来讲故事、出题和做菜的素材。 [01 需求总入口](01-requirements.md) · [业务规则与验收操作](01-requirements/04-confirmation.md)
+这里收藏可以用来讲故事、出题和做菜的素材。[01 需求总入口](01-requirements.md) · [业务规则与验收操作](01-requirements/04-confirmation.md)
 
 ## 土豆歪理与教诲样例
 
@@ -25,18 +25,21 @@
 | 云南 | 从老奶洋芋看家常吃法。邀请作者用当地的「洋芋」叫法讲做菜细节。[云南网](https://yn.yunnan.cn/system/2025/04/01/033436998.shtml) |
 | 甘肃定西 | 从陇薯品种看当地怎么种、怎么用马铃薯。[甘肃日报](https://gansu.gansudaily.com.cn/system/2026/09/15/031433400.shtml) |
 | 秘鲁万卡约 | 从与当地相关的 Papa a la Huancaína 展开一道菜和它的故事。[秘鲁政府公告](https://www.gob.pe/institucion/indecopi/noticias/1394302-la-papa-a-la-huancaina-segun-la-tradicion-de-la-provincia-de-huancayo-cumple-su-primer-ano-como-especialidad-tradicional-garantizada) |
+| 西班牙 | 以土豆煎蛋饼 tortilla de patatas 出题，请读者留下各自的有洋葱或无洋葱版本。 [西班牙官方旅游网](https://www.spain.info/en/recipe/potato-omelette/) |
+| 日本 | 用肉じゃが（肉炖土豆）比一比各家的切法、用量和吃法。保留原名和作者自己的版本。 [日本农林水产省](https://www.maff.go.jp/e/policies/market/japan-cuisine/japan/12/index.html) |
 | 安第斯山区 | 从马铃薯驯化与传播史出发，接上各地自己的品种与吃法。[国际马铃薯中心](https://cipotato.org/potato/) · [联合国粮农组织马铃薯传播史](https://www.fao.org/newsroom/story/the-potatos-travel-through-ages-and-continents/en) |
 
 地方题可以用原有叫法、习惯用量和本地笑点来写。店铺坐标可以把菜单上的一道土豆菜变成新题，并注明当前供应状态。各地读者既可以读出处，也可以把自己家的吃法接回原题。同一地方的不同家庭版本各自保留署名。
 
 ## 以豆会友、节庆和周边样例
 
-- **坐标埋豆题。** 在获准开放点位用一块可见的菜单牌出题。「找找写着『洋芋』的那一道，把你家的叫法留给下一个人。」现场核验接话对外隐藏精确到访时刻。
-- **悬待薯条便签。** 「给也想吃根热薯条的人。愿你今天加点快乐。」后来的领取人可以留一句谢谢。
-- **《同锅物证卡》。** 「一锅洋芋，三种吃法。」愿意参与的同桌各加一句，顺着原题记录蘸料和做法。公开卡只收录本人授权的表达，隐藏同桌名单、到访时刻与未授权的旁人肖像。
+- **坐标埋豆题。** 在可公开进入的市集 POI 出题。「找找写着『洋芋』的那一道，把你家的叫法留给下一个人。」现场定位只用于当次距离校验，远程读者也能在线接话。
+- **悬待薯条／善意卡。** 「把锅边最脆的那一片留给下一个人。」在通过现场定位后打开隐藏吃法推荐卡，读到「压扁熟土豆再煎」。留言和推荐都是零金钱的，感谢由本人选择。
+- **豆友自发公共餐厅局。** 成年豆友在公开营业餐厅 POI 提议吃一锅土豆。场次显示「豆友自发局·门店未入驻核实桌位」。完成成局和现场定位签到后才解锁本局暗号，到店正常点单。饭后可自愿合写《同锅物证卡》，公开卡只收录本人授权的表达，隐藏同桌名单、到访时刻与未授权的旁人肖像。
+- **远期合作门店扩展。** 具备售后能力并接入后，可由合作门店提供一次核销的赠品，或为某场拼锅标明已确认桌位。
 - **5 月 30 日国际马铃薯日。** 发同一道题，请各地交一条歪理和一道本地土豆菜。周榜奖品可以是定制卡、抱枕或由当地合作方兑现的「一百斤土豆」。[联合国粮农组织](https://www.fao.org/international-potato-day/en)
 - **带得走的作品。** 把自己的歪理印成实体卡，或把已授权的作品和菜谱编成卡册。联名限定菜可以配原作和作者署名。实用菜谱合集可按食材、设备或产区选题。
 
 ## 相关参照
 
-The Cube Rule、TasteAtlas 与 Potato Parcel 的参照价值见调研报告。 [现有替代做法及不足](01-requirements/01-research.md#现有替代做法及不足)
+The Cube Rule、TasteAtlas 与 Potato Parcel 提供玩法参照。Reddit 的 r/potato 和《Portal 2》的土豆 AI 作为海外模因背景。豆门的题目、角色和分享卡使用原创表达。 [现有替代做法及不足](01-requirements/01-research.md#现有替代做法及不足) · [海外土豆模因与饮食文化](01-requirements/01-research.md#海外土豆模因与饮食文化)
