@@ -9,7 +9,7 @@ export function useCommunityWrite(locale:Locale, actor:string) {
   const active=useRef(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
-  async function write(path:string, body:Record<string,unknown>, method='POST', conditions:Record<string,string>={}) {
+  async function write<Data=WriteData>(path:string, body:Record<string,unknown>, method='POST', conditions:Record<string,string>={}) {
     if(active.current) return;
     active.current=true;
     setBusy(true);
@@ -36,6 +36,17 @@ export function useCommunityWrite(locale:Locale, actor:string) {
           setMessage(en?'Check the model name and the integer limits or rates.':'请核对模型名，以及以非负整数填写的额度与费率。');
           return;
         }
+        if(result.error?.code==='EXPORT_ENVELOPE') {
+          const {block,label,reason}=result.error.fields??{};
+          const at=typeof label==='string'?label:Number.isInteger(block)?(en?'Passage ':'片段 ')+block:'';
+          const detail=reason==='MISSING_GLYPH'?(en?'The print font is missing a character':'制卡字库缺少所需字形'):
+            reason==='BLOCK_TOO_TALL'?(en?'A complete passage is too long for one page':'一个完整片段放不进单张票根'):
+              (en?'The selection exceeds four pages':'所选内容超出四张票根的范围');
+          setMessage(detail+(at?(en?' ('+at+')':'（'+at+'）'):'')+(en?
+            '. Mark an excerpt and choose fewer complete passages, or share the source page.':
+            '。可勾选「节选」并减少完整片段，或分享来源页。'));
+          return;
+        }
         if(result.error?.code==='RELATED_SENTENCES_REQUIRED') {
           setMessage(en?'Choose lines connected by a recorded response.':'请选取由接话或引用连接起来的语句。');
           return;
@@ -45,6 +56,7 @@ export function useCommunityWrite(locale:Locale, actor:string) {
           403:['你无权替此作者进行该操作。','Only the authorized author can do this.'],
           404:['来源已撤回，或你无法访问此记录。','The source was withdrawn or is unavailable to you.'],
           409:['状态有变，请刷新后核对作品、账号与授权。','The state changed. Reload to check the work, account and permissions.'],
+          410:['当前授权已失效，请刷新核对来源和可用片段。','Permission has expired. Reload to review the available passages.'],
           412:['版本已有变动。请刷新核对后重新确认。','The version changed. Reload, review it and confirm again.'],
           422:['请核对必填内容与授权后再提交。','Review the required fields and permissions before submitting.'],
         };
@@ -53,7 +65,7 @@ export function useCommunityWrite(locale:Locale, actor:string) {
         return;
       }
       pending.current={signature:'',key:''};
-      return result.data as WriteData;
+      return result.data as Data;
     } catch {
       setMessage(en?'Connection interrupted. Retry to check this request.':'连接中断，可重试核对这次请求。');
     } finally { active.current=false;setBusy(false); }

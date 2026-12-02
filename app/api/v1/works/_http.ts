@@ -37,7 +37,7 @@ export async function objectBody(request: Request) {
 export function writeResponse(result: WorkOutcome) {
   const { status, operationId, data, code } = result;
   const statusUrl = '/api/v1/operations/' + operationId;
-  if (code) return json({ error: { code, messageKey: code, ...(result.missingFields?{missingFields:result.missingFields}:{}), ...(result.resetAt ? {resetAt:result.resetAt} : {}) }, operationId, statusUrl, requestId: randomUUID() }, status);
+  if (code) return json({ error: { code, messageKey: code, ...(result.fields?{fields:result.fields}:{}), ...(result.missingFields?{missingFields:result.missingFields}:{}), ...(result.resetAt ? {resetAt:result.resetAt} : {}) }, operationId, statusUrl, requestId: randomUUID() }, status);
   if (status === 202) return json({ operationId, statusUrl, data: data ?? { state: 'pending' } }, 202, { 'Retry-After': '1' });
   const etag = data?.revision ? { ETag: '"' + data.revision + '"' } : undefined;
   return json({ data, operationId, statusUrl }, status, etag);

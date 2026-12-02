@@ -3,6 +3,7 @@ import {useState} from 'react';
 import type {Shrine,ShrinePart} from '@/src/server/shrine';
 import type {GrantPurpose} from '@/src/server/grant-reads';
 import {Withdraw} from '../Withdraw';
+import {TicketExport,type BlockOption} from '../exports/TicketExport';
 import {useCommunityWrite,WriteMessage,type Locale} from '../community/write';
 import {Ask} from './Ask';
 import {Generate} from './Generate';
@@ -36,7 +37,7 @@ function Uses({part,actor,objectId,archived,locale}:{part:ShrinePart;actor:strin
     <WriteMessage message={message}/></div>;
 }
 
-export function Manage({shrine,locale,actor}:{shrine:Shrine;locale:Locale;actor:string}) {
+export function Manage({shrine,locale,actor,blocks}:{shrine:Shrine;locale:Locale;actor:string;blocks:Record<string,BlockOption[]>}) {
   const en=locale==='en';
   const [selected,setSelected]=useState<string[]>([]);
   const {busy,message,write}=useCommunityWrite(locale,actor);
@@ -46,6 +47,12 @@ export function Manage({shrine,locale,actor}:{shrine:Shrine;locale:Locale;actor:
   const path='/'+locale+'/works/'+shrine.workId;
   const hasPublicContent=shrine.parts.some(part=>part.selected&&part.displayAllowed);
   const canPublish=(part:ShrinePart)=>part.isAi?part.live&&(part.independent||question.grants.display.state==='granted'):part.grants.display.state==='granted';
+  function selectPublicPart(part:ShrinePart,checked:boolean) {
+    setSelected(current=>{
+      if(checked) return [...new Set([...current,part.versionId,...(part.isAi&&!part.independent?[question.versionId]:[])])];
+      return current.filter(id=>id!==part.versionId&&(part.isAi||!answers.some(a=>a.versionId===id&&!a.independent)));
+    });
+  }
   async function publish() {
     const ids=shrine.parts.filter(p=>selected.includes(p.versionId)&&canPublish(p)).map(p=>p.versionId);
     if(!ids.length||archived) return;
@@ -69,12 +76,19 @@ export function Manage({shrine,locale,actor}:{shrine:Shrine;locale:Locale;actor:
       <p>{en?'Selecting an AI answer authorizes its display. You can publish an independent recipe or sourced answer on its own.':'勾选 AI 回答即授权展示该版本。独立菜谱或有源回答可单独公开。'}</p>
       <div className={styles.uses}>{shrine.parts.map((p,i)=><label key={p.versionId}>
         <input type="checkbox" checked={selected.includes(p.versionId)} disabled={busy||!canPublish(p)}
-          onChange={e=>setSelected(e.target.checked?[...selected,p.versionId]:selected.filter(id=>id!==p.versionId))}/>
+          onChange={e=>selectPublicPart(p,e.target.checked)}/>
         {p.isAi?(en?'Publish this answer':'公开这条回答'):(en?'Publish my question':'公开我的提问')}{p.isAi&&answers.length>1?' · '+i:''}
       </label>)}</div>
+      {answers.some(p=>!p.independent)&&<p>{en?'Selecting a reply or translation also selects its original question for display.':'勾选日常回应或黑话翻译时，会一并公开原提问以供对照。'}</p>}
       {answers.some(p=>!p.independent)&&question.grants.display.state!=='granted'&&<p>{en?'To publish an answer that draws on your wording, first grant site display for the question.':'公开依赖提问原话的回答前，请先允许站内展示提问。'}</p>}
       <button type="button" disabled={busy||!selected.length} onClick={publish}>{en?'Publish selection':'公开选中内容'}</button>
       <WriteMessage message={message}/></fieldset>}
+    {!archived&&<TicketExport workId={shrine.workId} useObjectId={shrine.id} revision={shrine.revision} actor={actor}
+      locale={locale} kind="shrine" isPublic={hasPublicContent} parts={shrine.parts.map((p,index)=>({
+        versionId:p.versionId,enabled:p.exportAllowed,requires:p.isAi&&!p.independent?[question.versionId]:[],
+        label:p.isAi?[(en?'AI-generated':'AI 生成'),titles[locale][p.mode],p.recipe?.name??index].join(' · '):(en?'Original question':'提问原文'),
+        blocks:blocks[p.versionId],
+      }))}/>}
     {shrine.state==='published'&&<section className={css.section}>
       {hasPublicContent?<a href={path}>{en?'Open public source page':'打开公开来源页'}</a>:
         <p>{en?'All selected lines are currently hidden from readers.':'当前选中的公开片段均已停止展示。'}</p>}

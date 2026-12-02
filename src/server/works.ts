@@ -1,9 +1,10 @@
+import {isTicketRecipe} from './recipe';
 import {isOfficialByline} from './official-ai';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool, validId } from './db';
 import { readInscriptionResult } from './ai-card';
-import { getShrineByWork, readShrineResult } from './shrine';
+import { getShrineByWork, readShrineResult, type ShrineRecipe } from './shrine';
 import { getDuoByWork, getGrantResult } from './grant-reads';
 export { validId } from './db';
 
@@ -12,14 +13,14 @@ export type Work = {
   id: string; ownerId: string; revision: number; versionId: string; useObjectId: string;
   originalVersionId: string; originalLocale: Locale; originalCredit: string;
   locale: Locale; stampCode: string; isAi: boolean; contentKind: string;
-  subject: string; reason: string; conclusion: string; credit: string;
+  subject: string; reason: string; conclusion: string; credit: string; recipe?:ShrineRecipe;
 };
 export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusion' | 'credit'> & {
   displayConsent: true;
 };
 
 export class WorkError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly fields?:Record<string,string|number>) { super(code); }
 }
 export function isObject(input: unknown): input is Record<string, unknown> {
   return input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -55,7 +56,7 @@ const publicWork = `
     orig.id as "originalVersionId", orig.locale as "originalLocale", orig.credit as "originalCredit",
     shown.id as "versionId", shown.locale, shown.stamp_code as "stampCode", shown.is_ai as "isAi", shown.content_kind as "contentKind",
     coalesce(shown.body->>'subject', shown.body->>'text') as subject, coalesce(shown.body->>'reason', '') as reason,
-    coalesce(shown.body->>'conclusion', shown.body->>'text') as conclusion, shown.credit
+    coalesce(shown.body->>'conclusion', shown.body->>'text', shown.body#>>'{recipe,name}') as conclusion, shown.credit
   from public.works w
   join public.use_objects u on u.host_work_id = w.id and u.kind = 'single'
   join public.content_versions orig on orig.id = w.current_version_id
@@ -69,17 +70,27 @@ const publicWork = `
     where v.id = orig.id or (v.source_version_id = orig.id and v.locale = $1)
     order by (v.id = orig.id) asc, v.seq desc limit 1
   ) shown on true
-  where w.state = 'published' and orig.stamp_code = 'fiction' and orig.author_kind = 'human'`;
+  where w.state = 'published' and orig.author_kind = 'human' and shown.stamp_code=orig.stamp_code`;
 
 export async function getWork(id: string, locale?: string): Promise<Work | null> {
   if (!validId(id)) return null;
-  const result = await pool().query<Work>(publicWork + ' and w.id = $2', [locale ?? null, id]);
-  return result.rows[0] ?? null;
+  const result = await pool().query<Work & {recipeBody:ShrineRecipe|null}>(`
+    select p.*, case when p."stampCode"='personal_recipe' then v.body->'recipe' end as "recipeBody"
+    from (${publicWork} and w.id=$2 and orig.stamp_code in ('fiction','personal_recipe')) p
+    join public.content_versions v on v.id=p."versionId"`, [locale ?? null, id]);
+  if (!result.rows.length) return null;
+  const {recipeBody, ...work}=result.rows[0];
+  if (work.stampCode==='personal_recipe') {
+    if (!isTicketRecipe(recipeBody)) return null;
+    const {name,ingredients,minutes,servings,steps}=recipeBody;
+    return {...work,subject:work.subject??'',recipe:{name,ingredients,minutes,servings,steps}};
+  }
+  return work;
 }
 
 export async function getFeaturedWorks(locale?: string): Promise<Work[]> {
   const result = await pool().query<Work>(publicWork + `
-    and exists (select 1 from public.rank_evidence e where e.canonical_work_id = w.id
+    and orig.stamp_code='fiction' and exists (select 1 from public.rank_evidence e where e.canonical_work_id = w.id
                 and e.source_kind = 'featured' and e.status = 'accepted' and e.source_version_id = orig.id)
     order by w.id limit 50`, [locale ?? null]);
   return result.rows;
@@ -107,7 +118,7 @@ export async function listWorks(locale: string, limit: number, token?: string) {
   // The row-value boundary keeps new publications ahead of subsequent pages. Preserve PG microseconds.
   const result = await pool().query<Work & { orderedAt: string }>(`
     select p.*, to_char(w.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "orderedAt"
-    from (${publicWork}) p join public.works w on w.id = p.id
+    from (${publicWork} and orig.stamp_code='fiction') p join public.works w on w.id = p.id
     where $2::timestamptz is null or (w.published_at, w.id) < ($2, $3::uuid)
     order by w.published_at desc, w.id desc limit $4`, [locale || null, cursor?.last, cursor?.id, limit + 1]);
   const rows = result.rows.slice(0, limit);
@@ -123,8 +134,9 @@ export async function listWorks(locale: string, limit: number, token?: string) {
 
 type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'withdraw'; id: string; revision: number | null };
 export type Intent = {
+  export_request?:import('./export-inputs').Selection;
   id: string; account_id: string; operation: string; digest: string;
-  lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; missing_fields?:string[]|null; execution_generation: number;
+  envelope_fields?:Record<string,string|number>|null; lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; missing_fields?:string[]|null; execution_generation: number;
   http_status: number | null; error_code: string | null; result_work_id: string | null; result_ref: WorkOutcome['data'] | null;
 };
 export type WorkOutcome = {
@@ -133,7 +145,7 @@ export type WorkOutcome = {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
     mode?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
   };
-  code?: string; resetAt?:string; missingFields?:string[];
+  fields?:Record<string,string|number>; code?: string; resetAt?:string; missingFields?:string[];
 };
 
 function receiptState(intent:Intent) {
@@ -144,13 +156,26 @@ function receiptState(intent:Intent) {
 export async function outcome(intent: Intent): Promise<WorkOutcome> {
   const operationId = intent.id;
   const state=receiptState(intent);
+  if(intent.operation==='export'&&intent.export_request&&state!=='succeeded') {
+    const {exportRequestFailure}=await import('./exports');
+    const current=await exportRequestFailure(intent.account_id,intent.export_request);
+    if(current&&(state==='pending'||current.status===410||current.status===404||intent.error_code==='EXPORT_ENVELOPE')) {
+      return {status:current.status,code:current.code,operationId};
+    }
+  }
   if (state === 'pending') return intent.operation==='ai_request'
     ? {status:202,operationId,data:{id:operationId,state:'pending'}} : {status:202,operationId};
   if (state === 'reconciling') return {status:202,operationId,data:{id:operationId,state:'reconciling'}};
   if (intent.state === 'failed') return {status:intent.http_status!,operationId,code:intent.error_code!,
+    ...(intent.envelope_fields?{fields:intent.envelope_fields}:{}),
     ...(intent.missing_fields ? {missingFields:intent.missing_fields} : {}),
     ...(intent.reset_at ? {resetAt:intent.reset_at.toISOString()} : {})};
   const ref = intent.result_ref;
+  if (intent.operation==='export' && ref) {
+    const {readExport}=await import('./exports');
+    const ticket=await readExport(intent.account_id,ref.id);
+    return ticket ? {status:201,operationId,data:ticket} : {status:410,operationId,code:'WORK_WITHDRAWN'};
+  }
   if (intent.operation==='ai_request' && ref?.useObjectId) {
     const data=ref.mode && ref.mode!=='duo_inscription'
       ? await readShrineResult(intent.account_id,ref.useObjectId,ref.id)
@@ -199,7 +224,7 @@ export async function getOperation(account: string, id: string) {
     from public.operation_intents where id=$1 and account_id=$2`, [id, account]);
   if (!rows[0]) throw new WorkError(404, 'NOT_FOUND');
   const current = await outcome(rows[0]);
-  return { operationId: id, operation: rows[0].operation, state: receiptState(rows[0]), status: current.status, result: current.data, code: current.code, resetAt:current.resetAt, missingFields:current.missingFields, retryable: rows[0].retryable };
+  return { operationId: id, operation: rows[0].operation, state: receiptState(rows[0]), status: current.status, result: current.data, code: current.code, fields:current.fields, resetAt:current.resetAt, missingFields:current.missingFields, retryable: rows[0].retryable };
 }
 
 async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {
@@ -259,12 +284,13 @@ export async function mutateWork(account: string, key: string | null, action: Ac
 
 type IntentEffect = {status:200|201; workId?:string; ref?: {id:string; [field:string]:unknown}};
 
-export async function claimIntent(account:string,key:string|null,operation:string,digest:string):Promise<{claim:Intent}|{receipt:Intent}> {
+export async function claimIntent(account:string,key:string|null,operation:string,digest:string,exportRequest?:Intent['export_request']):Promise<{claim:Intent}|{receipt:Intent}> {
   if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
   const identity = [account, operation, key];
   const inserted = await pool().query<Intent>(`
-    insert into public.operation_intents(account_id,operation,intent_key,digest) values ($1,$2,$3,$4)
-    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest]);
+    insert into public.operation_intents(account_id,operation,intent_key,digest${exportRequest?',export_request':''})
+    values ($1,$2,$3,$4${exportRequest?',$5':''})
+    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest,...(exportRequest?[exportRequest]:[])]);
   let claim = inserted.rows[0];
   if (!claim) {
     const previous = (await pool().query<Intent>(`select *,lease_until<=clock_timestamp() as lease_expired from public.operation_intents
@@ -289,7 +315,10 @@ export async function executeIntent(account:string, key:string|null, operation:s
   apply:(client:PoolClient)=>Promise<IntentEffect>):Promise<WorkOutcome> {
   const result=await claimIntent(account,key,operation,digest);
   if ('receipt' in result) return outcome(result.receipt);
-  const {claim}=result;
+  return completeIntent(result.claim,apply);
+}
+
+export async function completeIntent(claim:Intent,apply:(client:PoolClient)=>Promise<IntentEffect>):Promise<WorkOutcome> {
   const client = await pool().connect();
   let completed: Intent;
   try {
@@ -309,10 +338,12 @@ export async function executeIntent(account:string, key:string|null, operation:s
       await client.query('rollback to savepoint operation_effect');
       failure = error;
     }
+    // Older slices can run against historical schemas that predate envelope_fields.
+    const fields=failure?.fields;
     completed = (await client.query<Intent>(`update public.operation_intents set state=$2, result_work_id=$3,
-      http_status=$4, error_code=$5, result_ref=$6 where id=$1 returning *`, [claim.id,
+      http_status=$4, error_code=$5, result_ref=$6 ${fields?',envelope_fields=$7':''} where id=$1 returning *`, [claim.id,
       failure ? 'failed' : 'succeeded', effect?.workId ?? null, failure?.status ?? effect!.status,
-      failure?.code ?? null, effect?.ref ?? null])).rows[0];
+      failure?.code ?? null, effect?.ref ?? null,...(fields?[fields]:[])])).rows[0];
     await client.query('commit');
   } catch (error) {
     await client.query('rollback').catch(() => {});

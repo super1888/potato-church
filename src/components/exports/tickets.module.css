@@ -1,0 +1,11 @@
+.selection,.blocks{min-inline-size:0;overflow-wrap:anywhere}
+.selection legend,.blocks legend{max-width:100%;font-weight:650}
+.part{display:grid;justify-items:start;gap:.25rem;border-bottom:1px dashed var(--rule);padding:.6rem 0}
+.part label,.excerpt,.blocks label{align-items:center;min-height:44px}
+.note{font-size:.94rem;line-height:1.55}
+.grant{margin-inline-start:1.8rem}
+.excerpt{margin-block:.6rem}
+.blocks{padding:.65rem;margin-block:.7rem;border:1px solid var(--rule)}
+.pages{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));padding:0;gap:1rem;margin-top:1rem}
+.pages li{min-width:0;padding:.65rem;border:1px solid var(--brass);background:var(--paper)}
+.pages img{width:100%;height:auto;display:block}

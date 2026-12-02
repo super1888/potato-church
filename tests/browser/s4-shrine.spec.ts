@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
 import {expect,test as browserTest,type APIRequestContext,type Page} from '@playwright/test';
-import {evidence,fitsViewport,origin,query,sendCode,test,verifyCode} from './support';
+import {fitsViewport,origin,query,sendCode,test,verifyCode} from './support';
 
 const kitchenSecret='窗台上那封尚未寄出的蓝色信笺';
 const byline='松木围裙里的小厨房';
@@ -47,8 +46,10 @@ async function outsidePrivate(client:APIRequestContext,record:{useObjectId:strin
   }
 }
 async function publish(page:Page,work:string,includeQuestion=false) {
-  if(includeQuestion) await page.getByRole('checkbox',{name:'公开我的提问'}).check();
   await page.getByRole('checkbox',{name:'公开这条回答'}).check();
+  const original=page.getByRole('checkbox',{name:'公开我的提问'});
+  if(includeQuestion) await expect(original).toBeChecked();
+  else await expect(original).not.toBeChecked();
   await page.getByRole('button',{name:'公开选中内容'}).click();
   await expect(page).toHaveURL(origin+'/zh/works/'+work);
   await expect(page.getByRole('heading',{name:'土豆神坛公开档案'})).toBeVisible();
@@ -131,7 +132,7 @@ test('从首页登录，补齐条件，仅分享荐菜，读者举报与作者�
     expect(await reader.locator('main ol li').count()).toBeGreaterThanOrEqual(2);
     await expect(reader.locator('main ul')).toContainText(/克/);
     await fitsViewport(reader);
-    await reader.screenshot({path:join(evidence,'shrine-recipe-390.png'),fullPage:true});
+    await reader.screenshot({path:test.info().outputPath('shrine-recipe-390.png'),fullPage:true});
     await reader.getByText('举报此作品',{exact:true}).click();
     await reader.getByLabel('举报原因').fill('请编辑核对这条荐菜的说明。');
     await reader.getByRole('button',{name:'提交举报'}).click();
@@ -168,6 +169,21 @@ test('黑话原译对照、虚构判词与双植物权威依据，经各自许�
     if(dependent) {
       await expect(page.getByRole('checkbox',{name:'公开这条回答'})).toBeDisabled();
       await allow(page,'允许站内展示提问');
+      await allow(page,'允许导出这条回答');
+      const picker=page.getByRole('group',{name:'选择完整导出片段'});
+      const answer=picker.getByRole('checkbox',{name:/^AI 生成/});
+      await expect(answer).toBeDisabled();
+      await allow(page,'允许导出提问');
+      await answer.check();
+      await expect(picker.getByRole('checkbox',{name:'提问原文'})).toBeChecked();
+      const [exported]=await Promise.all([
+        page.waitForResponse(res=>new URL(res.url()).pathname==='/api/v1/exports'),
+        picker.getByRole('button',{name:'生成票根预览'}).press('Enter'),
+      ]);
+      expect(exported.status()).toBe(201);
+      const {data}=await exported.json();
+      expect(data.pages.map((p:{range:string})=>p.range).join(' ')).toMatch(/原问.*回答/);
+      expect(data.pages[0].versionIds).toContain(record.questionVersionId);
     }
     await publish(page,record.workId,dependent);
     await expect(page.getByText('AI 生成',{exact:true})).toBeVisible();
@@ -175,6 +191,11 @@ test('黑话原译对照、虚构判词与双植物权威依据，经各自许�
       await expect(page.getByText(question,{exact:true})).toHaveAttribute('lang','zh');
       await expect(page.getByText('This batch is still undercooked.',{exact:true})).toHaveAttribute('lang','en');
       await expect(page.getByRole('link',{name:'查看原语'})).toHaveAttribute('href','#line-'+record.questionVersionId);
+      const publicRecord=(await (await request.get('/api/v1/works/'+record.workId)).json()).data;
+      const answerId=publicRecord.parts.find((part:{isAi:boolean})=>part.isAi).versionId;
+      await page.goto('/zh/works/'+record.workId+'?version='+answerId);
+      await expect(page.getByText(question,{exact:true})).toBeVisible();
+      await expect(page.getByText('This batch is still undercooked.',{exact:true})).toBeVisible();
     } else if(mode==='日常回应') {
       await expect(page.getByText('角色虚构 / 趣味判词',{exact:true})).toBeVisible();
       await expect(page.locator('blockquote').last()).toContainText('判词');

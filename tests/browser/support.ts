@@ -13,7 +13,7 @@ function localUrl(key: string) {
 }
 
 export const origin = localUrl('APP_ORIGIN');
-export const evidence = resolve('docs/03-development/evidence/s4');
+export const evidence = resolve('docs/03-development/evidence/s5');
 mkdirSync(evidence, {recursive: true});
 
 export const test = base.extend<{watchContext: (context: BrowserContext) => void}>({

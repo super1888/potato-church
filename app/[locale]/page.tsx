@@ -1,3 +1,5 @@
+import {cache} from 'react';
+import {shareMetadata} from '@/src/server/share-metadata';
 import {notFound} from 'next/navigation';
 import {getFeaturedWorks, validId} from '@/src/server/works';
 import {specimens} from '@/src/content/specimens';
@@ -20,12 +22,20 @@ type PageProps = {
   searchParams: Promise<{eye?: string | string[]; from?: string | string[]}>;
 };
 
+const featured=cache(getFeaturedWorks);
+export async function generateMetadata({params}:PageProps) {
+  const {locale}=await params;
+  if (locale!=='zh' && locale!=='en') notFound();
+  try { await featured(locale); } catch { return {}; }
+  return shareMetadata(locale,'home');
+}
+
 export default async function AtlasPage({params, searchParams}: PageProps) {
   const [{locale}, {eye, from}] = await Promise.all([params, searchParams]);
   if (locale !== 'zh' && locale !== 'en') notFound();
   const t = atlasText(locale);
   let records: Awaited<ReturnType<typeof getFeaturedWorks>>;
-  try { records = await getFeaturedWorks(locale); }
+  try { records = await featured(locale); }
   catch {
     const retryPath = '/' + locale + (typeof eye === 'string' && validId(eye) ? '?eye=' + eye : '');
     return <Offline locale={locale} retryPath={retryPath}/>;

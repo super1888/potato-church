@@ -103,8 +103,15 @@ test('a dependent translation requires the question grant for each use; withdraw
   const answer=await s.generate({text:'This pot is still half-baked.'});
   assert.equal((await s.publish([answer])).status,409);
   await s.grant(s.q,'display');
+  assert.equal((await s.publish([answer])).code,'ORIGINAL_QUESTION_REQUIRED');
+  assert.equal(await getShrineByWork(s.host),null);
   assert.equal((await s.publish([s.q,answer])).status,200);
   assert.deepEqual((await getShrineByWork(s.host))!.parts.map(p=>p.locale),['zh','en']);
+  // An existing S4 selection can predate the pair check. Its granted question
+  // must not be added to the public view without a new owner publication.
+  await pool().query('delete from public.publication_parts where use_object_id=$1 and position=1',[s.id]);
+  assert.equal(await getShrineByWork(s.host),null);
+  assert.equal((await s.publish([s.q,answer])).status,200);
   const translated=(await pool().query('select source_version_id from public.content_versions where id=$1',[answer])).rows[0];
   assert.equal(translated.source_version_id,s.q);
   const result=await s.grant(answer,'export');

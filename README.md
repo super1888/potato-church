@@ -37,7 +37,7 @@
 
 在两个独立的浏览器会话用不同邮箱登录。甲发表一件作品后，将来源页发给乙。乙可接原话、评论、附议、提出有理由的反例或加上自己的话转发。回到甲的来源页可以看到乙的本地词、署名与所接版本。作者在来源页可发表改版，或分别关闭后续接龙与新互动提醒。举报和编辑通知仍可用。
 
-从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。在两人的私有预览中，仍有源站展示许可的候选句会列出原话与署名。组卡者从双方各选至少一句，选句之间有有效引用关系，且每句均获本卡展示许可后，可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。整卡撤回或撤展后，双方仍可从「打开档案」撤回本人的剩余授权。题跋在 S3 按两位表达者的许可生成。制卡导出排在 S5。
+从有关联的两位作者的原句试排双人卡。将试排地址交给另一位作者，各自确认每句在这一张卡上的站内展示、导出或 AI 提交许可。在两人的私有预览中，仍有源站展示许可的候选句会列出原话与署名。组卡者从双方各选至少一句，选句之间有有效引用关系，且每句均获本卡展示许可后，可公开分享。进入「隐私与作品权利」可核对每一项许可、查看影响范围、按句／对象／用途撤回，或提交查询与删除申请。整卡撤回或撤展后，双方仍可从「打开档案」撤回本人的剩余授权。题跋在 S3 按两位表达者的许可生成。双方的制卡许可可用于 S5 票根导出。
 
 ### S3 双人题跋与预算管理
 
@@ -74,7 +74,7 @@ node --import tsx scripts/ai-budget.ts disable EXPECTED_REVISION INTENT_UUID
 
 从首页进入「土豆神坛」，或打开 `/zh/shrine`、`/en/shrine`。登录后可选日常回应、黑话翻译、条件卜菜或有源科普。保存提问后，在私有档案勾选「允许将这条提问提交给 AI」并点击生成。题跋与神坛共享同一份 UTC 日额度及全站预算。在「我的神坛档案」可以重开历史会话。遇到上游回执待对账，可保留原回执，再用剩余额度发起新的请求。
 
-**试做一次两人荐菜。** 选择「条件卜菜」，填入土豆、一口平底锅、30 分钟、2 人。回答列出用量、耗时和步骤，带「AI 条件荐菜（待实做）」戳记。缺项可先补齐。独立荐菜和受控科普可只勾选回答后公开，提问和私人署名留在本人的档案里。黑话译文依赖原语的展示许可。站内展示和制卡导出分别授权，可在会话或「隐私与作品权利」撤回。公开来源页按当前许可提供内容。
+**试做一次两人荐菜。** 选择「条件卜菜」，填入土豆、一口平底锅、30 分钟、2 人。回答列出用量、耗时和步骤，带「AI 条件荐菜（待实做）」戳记。缺项可先补齐。独立荐菜和受控科普可只勾选回答后公开，提问和私人署名留在本人的档案里。黑话译文和日常回应须连同已获相应用途许可的原问一起公开或导出。站内展示和制卡导出分别授权，可在会话或「隐私与作品权利」撤回。公开来源页按当前许可提供内容。
 
 **维护科普出处。** 科普回答逐条关联受控出处库的主张、语种和具体页面。Web 运行角色对 `public.authoritative_sources` 只需 `SELECT`。维护者通过单独的数据库连接核实链接与支持范围，在下列命令中替换 `SOURCE_ID`。停用后，依赖该出处的科普回答随即停止展示。新增或更正采用新的来源 ID 及顺序迁移。[出处种子](supabase/migrations/202612010015_shrine_sources.sql)
 
@@ -84,7 +84,19 @@ node --import tsx scripts/shrine-sources.ts retire SOURCE_ID
 node --import tsx scripts/shrine-sources.ts restore SOURCE_ID
 ```
 
-### 编辑处置与独立复核
+### S5 分享预览与票根导出
+
+把公开作品的 `/{locale}/works/{workId}` 发到社交平台，爬虫可获取 1200×630、最多 500,000 B 的中性馆藏版画。中英文首页也提供同规格预览。标题、简介、替代文字和图面使用站方文案，来源页按当前许可显示内容。配置首方 `APP_ORIGIN` 后，元数据与二维码会指向该域名。私有、撤回和撤展的来源页及 OG 返回 404，数据库不可用时暂停供图。
+
+登录后，在单作来源页、双人卡试排页或本人的神坛管理页使用「导出票根」。先为相应语句授予本对象的导出许可，再勾选完整片段并生成预览。双人卡需两方分别授权，含题跋时还需原输入句的 AI 提交许可。神坛的独立荐菜或有源回答可在私有状态制卡，只公开某条回答也可保留原问私密。读者扫描私有卡会得到 404；作者主动公开后，同一二维码即可打开当前来源。
+
+票根每张 1200×1600，逐页显示内容范围、署名、身份戳和来源二维码。若整组选有 AI，会在每页提示，并在相应段落旁标识。超过四张时，勾选「标明『节选』」后改选完整步骤或句段，或分享来源页。每张都有可用键盘操作的下载按钮。撤权后本站停止提供相关文件；社交平台按渠道刷新缓存，截图和已下载文件由持有人保管。
+
+`POST /api/v1/exports` 接收 `workId`、`useObjectId`、对象的 `expectedRevision`（也可传 `If-Match`）、`sentenceVersionIds`、`locale`、`template: "museum-ticket"` 和 `excerpt`。提交需当前会话、同源请求及 `Idempotency-Key`，重试沿用同键。显式节选可传入界面列出的完整 `blockIds`。成功回执列出本人可访问的分页路径。服务端每次读取、重放和下载都联查当前授权，图片和字体仅在 Node 处理。[开发自测与样本](docs/03-development/s5-record.md)
+
+本地生产浏览器测试准备了带 12 项原料、12 个步骤和 40 字符署名的授权实做样本，可走单作票根流程。字库随 Node 制卡路由打包。现有 `0015` 库通过顺序迁移 `0016` 增加私有导出清单、分页图及科普出处修订。[结构样本](tests/browser/s5-recipe.spec.ts) · [字库来源与许可](src/server/fonts/NOTICE.md) · [升级迁移](supabase/migrations/202612010016_private_exports.sql)
+
+## 编辑处置与独立复核
 
 理由普通但完整的歪理可以发表。与前文有具体关系、增加观察或解释的作品可精选。事实收录另需支持该主张的权威出处，S1 的精选始终保留「虚构歪理」身份。涉及真实政治、冒犯真实宗教、人身攻击、未经授权公开的私聊或无依据医疗功效时，可按当前版本撤展并说明原因。公开网页、API 与精选列表同步停止展示该作品及其译文。
 
@@ -112,10 +124,10 @@ node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
 
 业务、逐句授权、互动、举报和复核表均启用 RLS。迁移没有为普通访问者建立策略。仅授予普通连接角色表级 `SELECT` 时，查询可能成功返回零行；写入也会受 RLS 限制。服务端 `DATABASE_URL` 使用专属的登录角色。按处理器需要授予 `USAGE ON SCHEMA public`、必需表的读写权限及所调用函数的 `EXECUTE`。建作、翻译、编辑提议与独立裁决函数使用 `SECURITY INVOKER`，底层表同样按调用者权限执行。
 
-优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。组卡及发布会以 `FOR SHARE` 锁定入选的有效引用边，服务端角色在 `reference_edges` 上还需至少一列的 UPDATE 权限以取得行锁。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
+优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。组卡及发布会以 `FOR SHARE` 锁定入选的有效引用边，服务端角色在 `reference_edges` 上还需至少一列的 UPDATE 权限以取得行锁。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。S5 Web 角色对 `ticket_exports`、`ticket_export_pages` 需 `SELECT, INSERT` 及对应 RLS 策略或上述角色能力；对 `public.lock_ticket_fact_sources(uuid,uuid[])` 需 `EXECUTE`，对权威来源表仍只需 `SELECT`。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 
 Supabase Auth 的 [SMTP 配置](supabase/config.toml) 与[双语邮件模板](supabase/templates/otp.html)使用 Resend 经验证的发件域。按域名实际记录完成 SPF、DKIM、DMARC。本地模式只监听环回地址。Vercel 的 [计算区域和每日探活](vercel.json) 已在仓库配置。真实邮件投递、域名和跨境网络在 04 验收时验证。
 
-[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [03 S3 自测](docs/03-development/s3-record.md) · [03 S4 自测](docs/03-development/s4-record.md) · [灵感与样例附录](docs/ideas.md)
+[01 需求总入口](docs/01-requirements.md) · [02 方案设计与规划](docs/02-design.md) · [03 S1 自测](docs/03-development/s1-record.md) · [03 S2 自测](docs/03-development/s2-record.md) · [03 S3 自测](docs/03-development/s3-record.md) · [03 S4 自测](docs/03-development/s4-record.md) · [03 S5 自测](docs/03-development/s5-record.md) · [灵感与样例附录](docs/ideas.md)

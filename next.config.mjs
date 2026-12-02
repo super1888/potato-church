@@ -1,6 +1,15 @@
 import createNextIntlPlugin from 'next-intl/plugin';
 
 export default createNextIntlPlugin('./src/i18n/request.ts')({
+  // Return the status and metadata together, including for clients which do not run JavaScript.
+  htmlLimitedBots: /.*/,
+  generateEtags: false,
+  images: {localPatterns: [{pathname:'/art/**'}, {pathname:'/museum-mark.svg'}]},
+  // The export renderer lives in an async server chunk. Include its file-backed
+  // assets when this route is packaged on its own.
+  outputFileTracingIncludes: {
+    '/api/v1/exports': ['./src/server/fonts/*', './public/art/potato-armillary.svg'],
+  },
   poweredByHeader: false,
   devIndicators: false,
   async redirects() {

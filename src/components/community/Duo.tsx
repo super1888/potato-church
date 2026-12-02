@@ -4,6 +4,7 @@ import type {getDuo} from '@/src/server/grants';
 import {ReportWork} from './ReportWork';
 import {InscriptionForm} from './InscriptionForm';
 import {Withdraw} from '../Withdraw';
+import {TicketExport} from '../exports/TicketExport';
 import {type Locale,useCommunityWrite,WriteMessage} from './write';
 import css from './paper.module.css';
 
@@ -113,6 +114,12 @@ export function Duo({card,locale,actor,preview}:{card:Card;locale:Locale;actor:s
           onChange={e=>setSelected(e.target.checked?[...selected,part.versionId]:selected.filter(id=>id!==part.versionId))}/>
           <span>{part.isAi?(en?'AI inscription':'AI 题跋'):(en?'Line':'语句')} {index+1}{part.credit?' · '+part.credit:''}</span></label>)}
         <button type="button" className={css.primary} disabled={busy||!bothAuthorsSelected} onClick={publish}>{en?'Publish selected lines':'公开选中语句'}</button></fieldset>}
+      {preview&&actor&&!archiveNotice&&<TicketExport workId={card.cardWorkId} useObjectId={card.id} revision={card.revision}
+        actor={actor} locale={locale} kind="duo" isPublic={card.published} parts={card.parts.map(part=>({
+          versionId:part.versionId,enabled:part.sourceLive&&part.grants.export.state==='granted'&&(!part.isAi||!!part.dependencyPermits?.export),
+          label:[part.isAi?(en?'AI inscription':'AI 题跋'):(en?'Line':'原句'),part.position,part.credit].filter(Boolean).join(' · '),
+          requires:part.inputVersionIds,speaker:part.isAi?undefined:part.mine?'mine':'other',
+        }))}/>}
       {preview&&card.published&&<a href={source}>{en?'Open public card':'打开公开来源页'}</a>}
       {!preview&&card.parts.some(p=>p.mine)&&<a href={previewPath}>{en?'Manage this card':'管理这张卡'}</a>}
       {card.published&&actor===card.ownerId&&<div className={css.ticket}>

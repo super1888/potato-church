@@ -1,7 +1,6 @@
-import {getShrineByWork} from '@/src/server/shrine';
-import {getCommunity, getReferencedVersion} from '@/src/server/community-read';
-import {getDuoByWork} from '@/src/server/grants';
-import {getWork, WorkError} from '@/src/server/works';
+import {publicRecord} from '@/src/server/public-record';
+import {getReferencedVersion} from '@/src/server/community-read';
+import {WorkError} from '@/src/server/works';
 import {handle, json} from '../_http';
 
 export const runtime = 'nodejs';
@@ -13,27 +12,24 @@ export function GET(request:Request, {params}:{params:Promise<{id:string}>}) {
     const query = new URL(request.url).searchParams;
     const locale = query.get('locale');
     if (locale && locale !== 'zh' && locale !== 'en') throw new WorkError(400,'INVALID_LOCALE');
+    const record=await publicRecord(id,locale==='zh'||locale==='en'?locale:undefined);
+    if (!record) throw new WorkError(404,'NOT_FOUND');
     const version = query.get('version');
     if (version !== null) {
-      const line = await getReferencedVersion(id,version);
+      const line = record.kind==='single' && await getReferencedVersion(id,version);
       if (line) return json({data:line});
-      const part=(await getShrineByWork(id))?.parts.find(p=>p.versionId===version);
+      const part=record.kind==='shrine' && record.shrine.parts.find(p=>p.versionId===version);
       if(!part) throw new WorkError(404,'NOT_FOUND');
       return json({data:part});
     }
-    const work = await getWork(id,locale ?? undefined);
-    if (work) return json({data:work},200,{ETag:'"'+work.revision+'"'});
-    const card = await getDuoByWork(id,null);
-    if (card) return json({data:{
-      ...card,id:card.cardWorkId,useObjectId:card.id,kind:'duo',revision:card.workRevision,objectRevision:card.revision,
-    }},200,{ETag:'"'+card.workRevision+'"'});
-    const shrine=await getShrineByWork(id);
-    if(shrine) return json({data:{...shrine,id:shrine.workId,useObjectId:shrine.id,kind:'shrine',
-      revision:shrine.workRevision,objectRevision:shrine.revision}},200,{ETag:'"'+shrine.workRevision+'"'});
-    const thread = await getCommunity(id,{limit:1});
-    if (thread?.sourceState==='withdrawn') {
-      return json({data:{id,state:'withdrawn',revision:thread.revision,referencesPath:'/api/v1/works/'+id+'/references'}});
+    if (record.kind==='single') return json({data:record.work},200,{ETag:'"'+record.work.revision+'"'});
+    if (record.kind==='duo') {
+      const card=record.duo;
+      return json({data:{...card,id:card.cardWorkId,useObjectId:card.id,kind:'duo',revision:card.workRevision,
+        objectRevision:card.revision}},200,{ETag:'"'+card.workRevision+'"'});
     }
-    throw new WorkError(404,'NOT_FOUND');
+    const shrine=record.shrine;
+    return json({data:{...shrine,id:shrine.workId,useObjectId:shrine.id,kind:'shrine',
+      revision:shrine.workRevision,objectRevision:shrine.revision}},200,{ETag:'"'+shrine.workRevision+'"'});
   });
 }

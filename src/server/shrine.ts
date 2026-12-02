@@ -114,7 +114,7 @@ type Row={
 };
 type Reader=Pick<PoolClient,'query'>;
 
-async function readShrine(db:Reader,id:string,actor:string|null,byWork:boolean):Promise<Shrine|null> {
+export async function readShrine(db:Reader,id:string,actor:string|null,byWork:boolean):Promise<Shrine|null> {
   if(!validId(id)||(!byWork&&!actor)) return null;
   const container=byWork?'pub.container_version_id':'w.current_version_id';
   const {rows}=await db.query<Row>(`select u.id,w.id as "workId",u.revision,w.revision as "workRevision",
@@ -144,6 +144,7 @@ async function readShrine(db:Reader,id:string,actor:string|null,byWork:boolean):
   if(!rows.length) return null;
   const head=rows[0];
   const active=['private','published'].includes(head.state);
+  const questionChosen=rows.some(row=>!row.ai&&row.chosen);
   const parts:ShrinePart[]=[];
   for(const row of rows) {
     const grants=grantMap(row.grants);
@@ -151,11 +152,14 @@ async function readShrine(db:Reader,id:string,actor:string|null,byWork:boolean):
     const live=active&&(!row.ai||row.inputLive&&factsAvailable);
     const displayAllowed=live&&grants.display.state==='granted'&&(!row.ai||row.independent||row.inputDisplay);
     const exportAllowed=live&&grants.export.state==='granted'&&(!row.ai||row.independent||row.inputExport);
-    if(byWork&&(!row.chosen||!displayAllowed)) continue;
+    // Older S4 publications may have selected only a dependent answer.
+    // Hide that answer until its owner actively republishes the pair.
+    const selected=row.chosen&&(!row.ai||row.independent||questionChosen);
+    if(byWork&&(!selected||!displayAllowed)) continue;
     const readable=!row.ai||live;
     const part:ShrinePart={versionId:row.sentence,isAi:row.ai,mode:row.mode,locale:row.locale,credit:row.credit,
       stampCode:row.stamp,text:readable?row.ai&&row.mode==='fact'?row.citations.map(c=>c.text).join(' '):row.body.text:'',
-      selected:row.chosen,independent:row.independent,live,grants,displayAllowed,exportAllowed};
+      selected,independent:row.independent,live,grants,displayAllowed,exportAllowed};
     if(readable&&row.body.conditions) part.conditions=row.body.conditions;
     if(readable&&row.body.recipe) part.recipe=row.body.recipe;
     if(readable&&row.ai&&row.mode==='fact') part.claims=row.citations;
@@ -166,6 +170,12 @@ async function readShrine(db:Reader,id:string,actor:string|null,byWork:boolean):
 }
 export const getShrine=(id:string,actor:string|null)=>readShrine(pool(),id,actor,false);
 export const getShrineByWork=(workId:string,db:Reader=pool())=>readShrine(db,workId,null,true);
+export function selectShrineVersion(shrine:Shrine,version:string):Shrine|null {
+  const selected=shrine.parts.find(part=>part.versionId===version);
+  if(!selected) return null;
+  const parts=shrine.parts.filter(part=>part===selected||(!part.isAi&&selected.isAi&&!selected.independent));
+  return {...shrine,parts};
+}
 export async function listMyShrines(actor:string) {
   return (await pool().query<{id:string;locale:Locale;mode:ShrineMode;text:string}>(`select u.id,q.locale,q.body->>'mode' as mode,
     q.body->>'text' as text from public.use_objects u join public.content_versions q on q.work_id=u.host_work_id
@@ -194,6 +204,9 @@ export async function publishShrine(actor:string,key:string|null,objectId:string
     const selected=shrine.parts.filter(p=>ids.includes(p.versionId));
     if(selected.length!==ids.length) throw new WorkError(422,'INVALID_SENTENCES');
     if(selected.some(p=>!p.live || (!p.isAi||!p.independent)&&!question.displayAllowed)) throw new WorkError(409,'DISPLAY_GRANT_REQUIRED');
+    if(!ids.includes(question.versionId)&&selected.some(p=>p.isAi&&!p.independent)) {
+      throw new WorkError(422,'ORIGINAL_QUESTION_REQUIRED');
+    }
     for(const answer of selected.filter(p=>p.isAi)) {
       await db.query(`insert into public.sentence_grants(speaker_id,sentence_version_id,use_object_id,purpose,state)
         values($1,$2,$3,'display','granted') on conflict(speaker_id,sentence_version_id,use_object_id,purpose)

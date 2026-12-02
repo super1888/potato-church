@@ -57,7 +57,13 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
   const clientScripts=readdirSync(chunkDir,{recursive:true,encoding:'utf8'}).filter(name=>name.endsWith('.js'));
   expect(clientScripts.length).toBeGreaterThan(0);
   for(const script of clientScripts) {
-    expect(readFileSync(join(chunkDir,script),'utf8'),script).not.toMatch(/dangerouslyAllowBrowser|OPENAI_API_KEY|offline-protocol-stub/);
+    expect(readFileSync(join(chunkDir,script),'utf8'),script).not.toMatch(/dangerouslyAllowBrowser|OPENAI_API_KEY|offline-protocol-stub|fontkit|@img\/sharp|ticket-render|Museum(?:Text|Title|Symbols)/);
+  }
+  for (const route of ['og/[id]', 'exports']) {
+    const trace = JSON.parse(readFileSync('.next/server/app/api/v1/'+route+'/route.js.nft.json','utf8')) as {files:string[]};
+    for (const asset of ['MuseumText.otf','MuseumTitle.ttf','MuseumSymbols.ttf','potato-armillary.svg']) {
+      expect(trace.files.some(path=>path.endsWith('/'+asset)),route+' packages '+asset).toBe(true);
+    }
   }
   const report = {
     clientScriptsCheckedForSdk:clientScripts.length,
