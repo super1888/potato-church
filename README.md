@@ -94,9 +94,9 @@ node --import tsx scripts/shrine-sources.ts restore SOURCE_ID
 
 `POST /api/v1/exports` 接收 `workId`、`useObjectId`、对象的 `expectedRevision`（也可传 `If-Match`）、`sentenceVersionIds`、`locale`、`template: "museum-ticket"` 和 `excerpt`。提交需当前会话、同源请求及 `Idempotency-Key`，重试沿用同键。显式节选可传入界面列出的完整 `blockIds`。成功回执列出本人可访问的分页路径。服务端每次读取、重放和下载都联查当前授权，图片和字体仅在 Node 处理。[开发自测与样本](docs/03-development/s5-record.md)
 
-**配额和保留期。** `POTATO_EXPORT_DAILY_LIMIT` 默认为每账号每日 20 次，按 UTC 的认领日计入成功和仍在租约内的导出。同键重放复用原记录，失败的意图释放名额。额度用完时返回 `429 EXPORT_DAILY_LIMIT`，响应包含 `resetAt` 和 `Retry-After`，界面以浏览器本地时间显示下次可试的时刻。`POTATO_EXPORT_RETENTION_DAYS` 默认为 7 个 24 小时，从成卡时起算。两个配置均使用正整数。到期后保留导出和分页清单，清除 PNG。来源和授权仍有效时，过期下载及回执返回 `410 EXPORT_EXPIRED`，用户可重新生成。读取时发现撤权、撤回或依赖修订变化，也会清除整组旧 PNG。
+**配额和保留期。** `POTATO_EXPORT_DAILY_LIMIT` 默认按 UTC 认领日为每账号合计保留 20 次成功或进行中的导出。`POTATO_EXPORT_DAILY_ATTEMPTS` 默认为每日 60 次执行，计入失败和过期接管。同键回执重放复用原记录。任一额度用完时返回 `429 EXPORT_DAILY_LIMIT`，响应包含 `resetAt` 和 `Retry-After`，界面以浏览器本地时间显示下次可试的时刻。`POTATO_EXPORT_RETENTION_DAYS` 默认为 7 个 24 小时，从成卡时起算。三个配置均使用正整数。到期后保留导出和分页清单，清除 PNG。来源和授权仍有效时，过期下载及回执返回 `410 EXPORT_EXPIRED`，用户可重新生成。读取时发现撤权、撤回或依赖修订变化，也会清除整组旧 PNG。
 
-**升级和清理。** 在维护窗口排空旧版导出请求，按顺序应用迁移至 `202612010017`，再启动新版应用。0016 的历史记录以旧租约截止估算保留期并采用七天默认值，新配置作用于此后生成的票根。在仓库根目录用有权的维护连接运行 `npm run exports:cleanup`。托管环境通过维护端的 `DATABASE_URL` 指定连接，本机可复用运行中的本地库配置。把该命令安排在维护环境定期执行，可清除无人访问的到期 PNG。命令输出清除的页数，可重复运行。[升级迁移](supabase/migrations/202612010017_ticket_export_lifecycle.sql)
+**升级和清理。** 在维护窗口排空旧版导出请求，顺序应用迁移再启动新版应用。0016 的历史票根按旧租约记录估算过去的保留期，0018 用当天已登记的导出意图回填最低已知尝试数。在 Vercel 的服务端变量配置随机 `CRON_SECRET`，Vercel 每日 03:35 UTC 为 `/api/v1/maintenance/exports` 带上 Bearer 密钥，清理无人读取的到期 PNG。在仓库根目录也可运行 `npm run exports:cleanup`，使用维护端 `DATABASE_URL` 或运行中的本地库配置，重复执行会报告当次清除的页数。[保留期迁移](supabase/migrations/202612010017_ticket_export_lifecycle.sql) · [尝试计数迁移](supabase/migrations/202612010018_ticket_export_attempts.sql)
 
 **处理账号删除。** 从 `npm run rights:inbox` 核对已受理的本人删除申请及 `account_id`，使用维护连接按该账号执行站内数据删除流程。删除其操作意图、业务账号或已确定应删除的使用对象时，相关票根清单和分页行由外键级联删除。将相应的作品、授权等其他业务数据按其依赖顺序处理，再移除登录身份。核验 `ticket_exports` 按该 `account_id` 查为零行，相关导出 ID 在 `ticket_export_pages` 也为零行后结案。
 
@@ -132,7 +132,7 @@ node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
 
 优先为运行角色在所需表上显式配置适用的 RLS 策略。使用现有零策略迁移时，受控服务器连接须通过表 owner 权限（未启用 `FORCE ROW LEVEL SECURITY`）或专用 `BYPASSRLS` 角色访问这些表；`BYPASSRLS` 仍须取得对应的对象权限。后者将逐用户访问判断交给 Node 路由，必须保持会话、归属和每次授权的校验。迁移角色、日常 Web 角色和编辑 CLI 角色分别配置。Web 可写获准的接话、授权、互动及举报，对 `editorial_decisions` 与 `editorial_notice_recipients` 仅需读取本人通知与复核对象。组卡及发布会以 `FOR SHARE` 锁定入选的有效引用边，服务端角色在 `reference_edges` 上还需至少一列的 UPDATE 权限以取得行锁。审核表的写入及 `resolve_s2_editorial` 的 EXECUTE 仅授予受控维护端。复核连接须能在核定时锁定利益关系表。维护连接与任命复核人的权限由负责人单独管理。对 `auth_challenges` 与 `otp_dispatches`，按仓内 OTP 流程授予服务端所需读写权限。浏览器角色 `anon`、`authenticated` 保持迁移中已撤销的权限。上线前须用实际运行角色验证可见的种子作品、OTP 表读写及发表撤回闭环。[业务迁移](supabase/migrations)
 
-S5 Web 角色对 `ticket_exports`、`ticket_export_pages` 需 `SELECT, INSERT`，并需分页的列级 `UPDATE(png)` 以清除到期或失权的像素。清理命令的维护连接需读取到期时间及相应分页，并更新 `png` 列。两种连接均需对应 RLS 策略或上述角色能力。Web 角色对 `public.lock_ticket_fact_sources(uuid,uuid[])` 需 `EXECUTE`，对权威来源表需 `SELECT`。
+S5 Web 角色对 `ticket_exports`、`ticket_export_pages` 需 `SELECT, INSERT`，并需分页的列级 `UPDATE(png)` 以清除到期或失权的像素。对 `ticket_export_attempt_days` 需 `SELECT, INSERT, UPDATE`。清理命令的维护连接需读取到期时间及相应分页，并更新 `png` 列。两种连接均需对应 RLS 策略或上述角色能力。Web 角色对 `public.lock_ticket_fact_sources(uuid,uuid[])` 需 `EXECUTE`，对权威来源表需 `SELECT`。
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 

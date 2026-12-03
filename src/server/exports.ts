@@ -67,6 +67,11 @@ async function claimExport(actor:string,key:string|null,digest:string,sel:Select
           and (i.state='succeeded' or (i.state='pending' and i.lease_until>moment.checked_at))) as used
       from moment`,[actor]);
     if(quota.used>=positiveSetting('POTATO_EXPORT_DAILY_LIMIT',20)) throw new ExportQuotaError(quota.resetAt);
+    const attempts=await db.query(`insert into public.ticket_export_attempt_days(account_id,attempt_day,attempts)
+      values($1,$2,1) on conflict(account_id,attempt_day) do update
+        set attempts=ticket_export_attempt_days.attempts+1 where ticket_export_attempt_days.attempts<$3`,
+      [actor,quota.day,positiveSetting('POTATO_EXPORT_DAILY_ATTEMPTS',60)]);
+    if(!attempts.rowCount) throw new ExportQuotaError(quota.resetAt);
 
     const {rows:[claim]}=previous
       ? await db.query<Intent>(`update public.operation_intents set execution_generation=execution_generation+1,

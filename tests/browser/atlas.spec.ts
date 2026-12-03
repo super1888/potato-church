@@ -62,7 +62,7 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
   for (const route of ['og/[id]', 'exports']) {
     const trace = JSON.parse(readFileSync('.next/server/app/api/v1/'+route+'/route.js.nft.json','utf8')) as {files:string[]};
     for (const asset of ['MuseumText.otf','MuseumTitle.ttf','MuseumSymbols.ttf','potato-armillary.svg']) {
-      expect(trace.files.some(path=>path.endsWith('/'+asset)),route+' packages '+asset).toBe(true);
+      expect(trace.files.some(path=>path.replaceAll('\\','/').endsWith('/'+asset)),route+' packages '+asset).toBe(true);
     }
   }
   const report = {

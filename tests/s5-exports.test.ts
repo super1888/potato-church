@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {after,before,test} from 'node:test';
+import {GET as scheduledCleanup} from '../app/api/v1/maintenance/exports/route';
 import {pool,requireLocalDatabase} from '../src/server/db';
 import {createExport,ExportQuotaError,readExport,readExportPage} from '../src/server/exports';
 import {getSingleExportOptions} from '../src/server/export-inputs';
@@ -10,7 +11,7 @@ import {readInscriptionInputs,storeInscription} from '../src/server/ai-card';
 import {mutateCommunity} from '../src/server/community';
 import {createShrine,readShrineInput,storeShrineAnswer} from '../src/server/shrine';
 import {getOperation,mutateWork} from '../src/server/works';
-import {renderTickets} from '../src/server/ticket-render';
+import {ExportEnvelopeError,renderTickets} from '../src/server/ticket-render';
 
 const owner=randomUUID(),partner=randomUUID(),outsider=randomUUID();
 before(async()=>{
@@ -128,6 +129,27 @@ test('only one of two concurrent claims can use the twentieth export, and replay
   assert.deepEqual(rows,[{state:'succeeded',count:20}]);
 });
 
+test('failed editions count against the 60-attempt limit and the final slot is atomic',async()=>{
+  const {actor,req}=await newExporter();
+  let renders=0;
+  const tooLong:typeof renderTickets=async()=>{
+    renders++;
+    throw new ExportEnvelopeError({reason:'PAGE_LIMIT',block:1,label:'接话',maxPages:4});
+  };
+  for(let i=0;i<59;i++) assert.equal((await createExport(actor,randomUUID(),req,new Headers(),tooLong)).status,422);
+  const keys=[randomUUID(),randomUUID()];
+  const results=await Promise.allSettled(keys.map(key=>createExport(actor,key,req,new Headers(),tooLong)));
+  const accepted=results.findIndex(result=>result.status==='fulfilled');
+  assert.notEqual(accepted,-1);
+  const rejected=results[1-accepted];
+  assert.ok(rejected.status==='rejected'&&rejected.reason instanceof ExportQuotaError);
+  assert.match(rejected.reason.resetAt.toISOString(),/T00:00:00\.000Z$/);
+  assert.equal((await createExport(actor,keys[accepted],req,new Headers(),tooLong)).code,'EXPORT_ENVELOPE');
+  assert.equal(renders,60);
+  const {rows}=await pool().query("select state,count(*)::integer as count from public.operation_intents where account_id=$1 and operation='export' group by state",[actor]);
+  assert.deepEqual(rows,[{state:'failed',count:60}]);
+});
+
 test('a configurable quota counts a live lease, then bars its expired holder from committing against a reused slot',async t=>{
   const previous=process.env.POTATO_EXPORT_DAILY_LIMIT;
   process.env.POTATO_EXPORT_DAILY_LIMIT='1';
@@ -183,6 +205,26 @@ test('expiry removes PNGs on a page read, receipt replay and maintenance run whi
     assert.equal((await createExport(actor,key,req)).status,410);
     assert.equal(await readExportPage(outsider,id,1),null);
   }
+});
+
+test('only the Vercel cron secret can invoke scheduled pixel removal',async t=>{
+  const previous=process.env.CRON_SECRET,secret=randomUUID();
+  process.env.CRON_SECRET=secret;
+  t.after(()=>{if(previous===undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET=previous;});
+  const {actor,req}=await newExporter();
+  const result=await createExport(actor,randomUUID(),req);
+  await pool().query("update public.ticket_exports set pixels_expires_at=clock_timestamp()-interval '1 second' where id=$1",[result.operationId]);
+  const call=(token?:string)=>scheduledCleanup(new Request('http://127.0.0.1/api/v1/maintenance/exports',{
+    headers:token?{authorization:'Bearer '+token}:{},
+  }));
+  assert.equal((await call()).status,404);
+  assert.equal((await call(randomUUID())).status,404);
+  assert.equal((await pool().query('select png is not null as has_png from public.ticket_export_pages where export_id=$1',[result.operationId])).rows[0].has_png,true);
+  const cleaned=await call(secret);
+  assert.equal(cleaned.status,200);
+  assert.equal(cleaned.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual(await cleaned.json(),{data:{purgedPages:1}});
+  assert.deepEqual(await (await call(secret)).json(),{data:{purgedPages:0}});
 });
 
 test('revocation while pixels are private discards all rendered pages and leaves a durable failed intent',async()=>{
@@ -304,6 +346,7 @@ test('dependent private shrine translations must print the consenting question t
         await pool().query('grant select on public.works,public.use_objects,public.content_versions,public.work_parts,public.sentence_grants,public.publications,public.publication_parts,public.authoritative_sources to '+role);
         await pool().query('grant update(revision) on public.works to '+role);
         await pool().query('grant select,insert,update on public.operation_intents to '+role);
+        await pool().query('grant select,insert,update on public.ticket_export_attempt_days to '+role);
         await pool().query('grant select,insert on public.ticket_exports,public.ticket_export_pages to '+role);
         await pool().query('grant update(png) on public.ticket_export_pages to '+role);
         await pool().query('grant execute on function public.lock_ticket_fact_sources(uuid,uuid[]) to '+role);
