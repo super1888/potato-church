@@ -82,7 +82,7 @@ async function main() {
     autoRehydrateSymlinks:true,authMethod:'scram-sha-256',persistent:true,initdbFlags:['--encoding=UTF8','--locale=C'],
     postgresFlags:['-h','127.0.0.1','-k',''],onLog:()=>{},onError:()=>{}});
   const env={...process.env,POTATO_MODE:'local',POTATO_SECRET:secret(join(dir,'app.secret')),DATABASE_URL:url,
-    APP_ORIGIN:origin,PORT:String(appPort),POTATO_TEST_DB_CONTROL:control,NEXT_TELEMETRY_DISABLED:'1'};
+    APP_ORIGIN:origin,PORT:String(appPort),POTATO_TEST_DB_CONTROL:control,POTATO_MEDIA_DIR:join(dir,'media'),NEXT_TELEMETRY_DISABLED:'1'};
   let running=false;
   let child:ChildProcess|undefined;
   let server:ChildProcess|undefined;

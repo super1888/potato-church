@@ -12,12 +12,14 @@ export type TicketPart={
 };
 type TicketReceipt={sourceUrl:string;pages:{n:number;url:string;range:string}[]};
 
-export function TicketExport({workId,useObjectId,revision,actor,locale,kind,parts,isPublic}:{
+export function TicketExport({workId,useObjectId,revision,actor,locale,kind,parts,isPublic,photos=[]}:{
   workId:string;useObjectId:string;revision:number;actor:string;locale:Locale;
   kind:'single'|'duo'|'shrine';parts:TicketPart[];isPublic:boolean;
+  photos?:{id:string;versionId:string}[];
 }) {
   const en=locale==='en';
   const [selection,setSelection]=useState<string[]>([]);
+  const [selectedPhotos,setSelectedPhotos]=useState<string[]>([]);
   const [excerpt,setExcerpt]=useState(false);
   const [omittedBlocks,setOmittedBlocks]=useState<string[]>([]);
   const [receipt,setReceipt]=useState<TicketReceipt|null>(null);
@@ -57,9 +59,10 @@ export function TicketExport({workId,useObjectId,revision,actor,locale,kind,part
     const someBlocksOmitted=excerpt&&selected.some(p=>p.blocks?.some(b=>omittedBlocks.includes(b.id)));
     const blockIds=someBlocksOmitted?selected.flatMap(p=>
       p.blocks?.filter(b=>!omittedBlocks.includes(b.id)).map(b=>b.id)??[]):undefined;
+    const mediaIds=photos.filter(photo=>selectedPhotos.includes(photo.id)&&selected.some(part=>part.versionId===photo.versionId)).map(photo=>photo.id);
     const result=await write<TicketReceipt>('/exports',{
       useObjectId,workId,expectedRevision:revision,locale,sentenceVersionIds:selected.map(p=>p.versionId),
-      template:'museum-ticket',excerpt,...(blockIds?{blockIds}:{}),
+      template:'museum-ticket',excerpt,...(blockIds?{blockIds}:{}),...(mediaIds.length?{mediaIds}:{}),
     });
     if(result) setReceipt(result);
   }
@@ -98,6 +101,14 @@ export function TicketExport({workId,useObjectId,revision,actor,locale,kind,part
           (en?'Withdraw export permission for ':'撤回导出许可 · '):(en?'Allow export of ':'允许导出 · '))+p.label}>
           {p.granted?(en?'Withdraw export permission':'撤回导出许可'):(en?'Allow export':'允许导出')}</button>}
       </div>)}
+      {photos.map((photo,index)=>{
+        const eligible=selected.some(part=>part.versionId===photo.versionId),checked=selectedPhotos.includes(photo.id);
+        return <label key={photo.id} className={css.check}>
+          <input type="checkbox" disabled={!eligible||!checked&&selectedPhotos.length>=8} checked={eligible&&checked} onChange={e=>{
+            setSelectedPhotos(e.target.checked?[...selectedPhotos,photo.id]:selectedPhotos.filter(id=>id!==photo.id));clearPreview();
+          }}/>{en?'Include finished dish photo ':'带上成品照 '}{index+1}
+        </label>;
+      })}
       <label className={css.check+' '+styles.excerpt}><input type="checkbox" checked={excerpt} onChange={e=>{
         setExcerpt(e.target.checked);clearPreview();
       }}/><span>{en?'Mark as an excerpt':'标明「节选」'}</span></label>

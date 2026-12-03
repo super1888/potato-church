@@ -101,6 +101,11 @@ export class PrintPlate {
   // This channel only receives repository artwork and geometry, never submitted text.
   art(svg:string) { this.elements.push(svg); }
 
+  photo(jpeg:Buffer,x:number,y:number,width:number,height:number) {
+    this.art(`<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"
+      xlink:href="data:image/jpeg;base64,${jpeg.toString('base64')}"/>`);
+  }
+
   text(value:string,x:number,baseline:number,size:number,face:Face='body',color=ink) {
     for (const {face:used,font,run} of runs(value,face)) {
       const scale = size / font.unitsPerEm;

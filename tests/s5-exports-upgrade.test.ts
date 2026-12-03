@@ -94,3 +94,34 @@ test('0016 to 0017 backfills quota and retention, retains page manifests and rem
     assert.equal((await db.query('select 1 from public.ticket_export_pages where export_id=any($1)',[[active,old]])).rowCount,0);
     assert.equal((await db.query('select 1 from public.works where id=$1',[work])).rowCount,1);
   }));
+
+test('0017 upgrades sequentially through the kitchen rollout while keeping existing works, grants, intents and pixels',()=>
+  withHistoricalDatabase('202612010017',async(db,apply)=>{
+    const owner=randomUUID(),work=randomUUID(),edition=randomUUID();
+    await db.query('insert into auth.users(id,email) values($1,$2)',[owner,owner+'@test.invalid']);
+    await db.query('insert into public.accounts(id) values($1)',[owner]);
+    const {rows:[version]}=await db.query("select public.create_s1_work($1,$2,'zh','食材','有共同点','洋芋','作者') as id",[work,owner]);
+    const {rows:[object]}=await db.query('select id from public.use_objects where host_work_id=$1',[work]);
+    const request={workId:work,useObjectId:object.id,locale:'zh',sentenceVersionIds:[version.id],excerpt:false};
+    await db.query(`insert into public.operation_intents(id,account_id,operation,intent_key,digest,state,http_status,result_ref,export_request,export_quota_day)
+      values($1,$2,'export','preserved','old','succeeded',201,$3,$4,(statement_timestamp() at time zone 'UTC')::date)`,
+      [edition,owner,{id:edition},request]);
+    await db.query(`insert into public.ticket_exports(id,account_id,use_object_id,locale,version_ids,excerpt,dependency_manifest,pixels_expires_at)
+      values($1,$2,$3,'zh',$4,false,'{}',statement_timestamp()+interval '1 day')`,[edition,owner,object.id,[version.id]]);
+    await db.query(`insert into public.ticket_export_pages(export_id,page_number,version_ids,content_range,png)
+      values($1,1,$2,'原句',$3)`,[edition,[version.id],Buffer.from('pre-kitchen-pixels')]);
+    const read=async()=>(await db.query(`select to_jsonb(w) as work,to_jsonb(v) as version,to_jsonb(g) as grant,to_jsonb(i) as intent,
+      to_jsonb(x)-'media_ids' as ticket,to_jsonb(p) as page from public.works w join public.content_versions v on v.id=w.current_version_id
+      join public.sentence_grants g on g.sentence_version_id=v.id join public.ticket_exports x on x.use_object_id=g.use_object_id
+      join public.ticket_export_pages p on p.export_id=x.id join public.operation_intents i on i.id=x.id where w.id=$1`,[work])).rows;
+    const before=await read();
+    for(const n of ['202612010018','202612010019','202612010020']) await apply(n);
+    assert.deepEqual(await read(),before);
+    assert.equal((await db.query('select attempts from public.ticket_export_attempt_days where account_id=$1',[owner])).rows[0].attempts,1);
+    for(const table of ['recipe_media','recipe_media_grants','kitchen_wishes','kitchen_votes','kitchen_claims','kitchen_reproduction_evidence']) {
+      for(const role of ['anon','authenticated']) {
+        const {rows:[permission]}=await db.query("select has_table_privilege($1,$2,'select,insert,update,delete') as allowed",[role,'public.'+table]);
+        assert.equal(permission.allowed,false);
+      }
+    }
+  }));

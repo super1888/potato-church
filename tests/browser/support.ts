@@ -1,5 +1,3 @@
-import {mkdirSync} from 'node:fs';
-import {resolve} from 'node:path';
 import {expect, test as base, type BrowserContext, type Page} from '@playwright/test';
 import pg from 'pg';
 import {requireLocalDatabase} from '../../src/server/db';
@@ -13,9 +11,6 @@ function localUrl(key: string) {
 }
 
 export const origin = localUrl('APP_ORIGIN');
-export const evidence = resolve('docs/03-development/evidence/s5');
-mkdirSync(evidence, {recursive: true});
-
 export const test = base.extend<{watchContext: (context: BrowserContext) => void}>({
   watchContext: [async ({context}, use) => {
     const errors: string[] = [];

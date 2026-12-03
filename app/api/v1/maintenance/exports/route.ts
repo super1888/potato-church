@@ -1,6 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {pool} from '@/src/server/db';
 import {purgeExpiredExportPixels} from '@/src/server/exports';
+import {purgeAbandonedPhotos} from '@/src/server/photos';
 import {WorkError} from '@/src/server/works';
 import {handle,json} from '../../works/_http';
 
@@ -14,6 +15,8 @@ export function GET(request:Request) {
     const actual=Buffer.from(request.headers.get('authorization')??'');
     const expected=Buffer.from('Bearer '+secret);
     if(!secret||actual.length!==expected.length||!timingSafeEqual(actual,expected)) throw new WorkError(404,'NOT_FOUND');
-    return json({data:{purgedPages:await purgeExpiredExportPixels(pool())}});
+    const purgedPages=await purgeExpiredExportPixels(pool());
+    const purgedMedia=await purgeAbandonedPhotos();
+    return json({data:{purgedPages,...(purgedMedia?{purgedMedia}:{})}});
   });
 }

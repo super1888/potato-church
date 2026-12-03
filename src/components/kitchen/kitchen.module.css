@@ -1,0 +1,6 @@
+.photos{list-style:none;padding:0;display:grid;gap:.8rem;min-width:0}
+.photo{display:block;width:min(100%,320px);height:240px;object-fit:contain;background:var(--paper);margin-block-end:1rem}
+.recipes{padding:0;list-style:none;display:grid;gap:.7rem}
+.recipes li{border-bottom:1px solid var(--rule);padding-block:.5rem}
+.recipes li a{font-weight:650}
+.method li,.method p{white-space:pre-wrap;overflow-wrap:anywhere}

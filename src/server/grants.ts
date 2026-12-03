@@ -50,7 +50,7 @@ export function grantPrecondition(headers:Headers, expected:unknown): number|'cr
 export async function requireConnectedSentences(db:PoolClient, ids:string[]) {
   const connected=await db.query(`with recursive edges as (
     select from_version_id a,to_version_id b from public.reference_edges
-    where state='active' and from_version_id=any($1) and to_version_id=any($1)
+    where state='active' and kind in ('reply','comment','challenge','repost') and from_version_id=any($1) and to_version_id=any($1)
     order by id for share
   ), chain(id) as (
     select $2::uuid union

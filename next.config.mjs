@@ -9,6 +9,7 @@ export default createNextIntlPlugin('./src/i18n/request.ts')({
   // assets when this route is packaged on its own.
   outputFileTracingIncludes: {
     '/api/v1/exports': ['./src/server/fonts/*', './public/art/potato-armillary.svg'],
+    '/api/v1/media': ['./src/server/photo-worker.cjs'],
   },
   poweredByHeader: false,
   devIndicators: false,

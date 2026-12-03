@@ -3,6 +3,8 @@ import {getShrineByWork} from './shrine';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {runIntent} from './s2-intents';
+import {lockKitchenHosts,recipeSourceWork,reviseRecipe} from './kitchen';
+import {appendSingleVersion} from './single-version';
 import {parseSubmission, validId, WorkError, type Locale} from './works';
 
 type Body = Record<string,unknown>;
@@ -10,7 +12,7 @@ export type Interaction = 'reply'|'comment'|'challenge'|'repost';
 export type CommunityOperation = 'reply'|'reaction'|'version'|'settings'|'report';
 type Target = {
   id:string; owner_id:string; state:string; revision:number; current_version_id:string;
-  use_object_id:string; content_kind:'original'|Interaction; visible:boolean;
+  use_object_id:string; content_kind:'original'|Interaction; stamp_code:string; visible:boolean;
   chain_closed:boolean; mute_contact:boolean; settings_revision:number;
 };
 
@@ -39,7 +41,7 @@ async function lockWork(db:PoolClient,id:string) {
 }
 async function singleTarget(db:PoolClient,id:string):Promise<Target> {
   const {rows}=await db.query<Target>(`select w.id,w.owner_id,w.state,w.revision,w.current_version_id,
-    u.id as use_object_id,v.content_kind,
+    u.id as use_object_id,v.content_kind,v.stamp_code,
     (w.state='published' and exists(select 1 from public.sentence_grants g where
         g.sentence_version_id=v.id and g.use_object_id=u.id and g.purpose='display' and g.state='granted')) as visible,
     coalesce(s.chain_closed,false) as chain_closed,coalesce(s.mute_contact,false) as mute_contact,
@@ -72,20 +74,6 @@ function authoredLine(body:Body,kind:Interaction) {
   return {locale:body.locale as Locale,credit,payload:reason?{text,reason}:{text}};
 }
 
-async function insertVersion(db:PoolClient,workId:string,objectId:string,account:string,
-  kind:string,locale:Locale,credit:string,payload:Body) {
-  const {rows}=await db.query<{id:string}>(`insert into public.content_versions(work_id,seq,author_id,locale,stamp_code,credit,body,content_kind)
-    select $1,coalesce(max(seq),0)+1,$2,$3,'fiction',$4,$5,$6 from public.content_versions where work_id=$1 returning id`,
-    [workId,account,locale,credit,payload,kind]);
-  const versionId=rows[0].id;
-  await db.query('insert into public.work_parts(container_version_id,position,sentence_version_id) values($1,1,$1)',[versionId]);
-  await db.query(`insert into public.sentence_grants(speaker_id,sentence_version_id,use_object_id,purpose,state)
-    values($1,$2,$3,'display','granted')`,[account,versionId,objectId]);
-  const work=await db.query<{revision:number}>(`update public.works set current_version_id=$2,revision=revision+1,
-    state='published',published_at=coalesce(published_at,clock_timestamp()) where id=$1 returning revision`,[workId,versionId]);
-  return {id:workId,workId,useObjectId:objectId,versionId,revision:work.rows[0].revision,sharePath:'/'+locale+'/works/'+workId};
-}
-
 async function respond(db:PoolClient,target:Target,account:string,kind:Interaction,body:Body) {
   if ((kind==='reply' || kind==='repost') && target.chain_closed) throw new WorkError(409,'CHAIN_CLOSED');
   const {locale,credit,payload}=authoredLine(body,kind);
@@ -93,7 +81,7 @@ async function respond(db:PoolClient,target:Target,account:string,kind:Interacti
   await db.query('insert into public.works(id,owner_id) values($1,$2)',[id,account]);
   const {rows}=await db.query<{id:string}>(`insert into public.use_objects(host_work_id,owner_id,kind)
     values($1,$2,'single') returning id`,[id,account]);
-  const result=await insertVersion(db,id,rows[0].id,account,kind,locale,credit,payload);
+  const result=await appendSingleVersion(db,id,rows[0].id,account,kind,locale,credit,payload);
   // The relation stores only the responder's own explanation; source wording is resolved on read.
   const edge=await db.query<{id:string}>(`insert into public.reference_edges(from_version_id,to_version_id,kind,detail,author_id)
     values($1,$2,$3,$4,$5) returning id`,[result.versionId,target.current_version_id,kind,payload.reason??payload.text,account]);
@@ -109,13 +97,14 @@ async function revise(db:PoolClient,target:Target,account:string,body:Body) {
   revisionMatches(body.expectedRevision,target.revision);
   if (target.state!=='published') throw new WorkError(409,'STATE_CONFLICT');
   const {expectedRevision:_revision,...content}=body;
+  if(target.stamp_code==='personal_recipe') return reviseRecipe(db,account,target.id,target.use_object_id,target.current_version_id,content);
   if (target.content_kind==='original') {
     const {locale,credit,subject,reason,conclusion}=parseSubmission(content);
-    return insertVersion(db,target.id,target.use_object_id,account,'original',locale,credit,{subject,reason,conclusion});
+    return appendSingleVersion(db,target.id,target.use_object_id,account,'original',locale,credit,{subject,reason,conclusion});
   }
   allowed(content,['text','reason','credit','locale','displayConsent']);
   const {locale,credit,payload}=authoredLine(content,target.content_kind);
-  const result=await insertVersion(db,target.id,target.use_object_id,account,target.content_kind,locale,credit,payload);
+  const result=await appendSingleVersion(db,target.id,target.use_object_id,account,target.content_kind,locale,credit,payload);
   // Preserve each version's own relationship/evidence without mutating earlier versions or grants.
   await db.query(`insert into public.reference_edges(from_version_id,to_version_id,kind,detail,author_id)
     select $1,to_version_id,kind,$2,author_id from public.reference_edges where from_version_id=$3 and state='active'`,
@@ -125,7 +114,9 @@ async function revise(db:PoolClient,target:Target,account:string,body:Body) {
 
 export function mutateCommunity(account:string,key:string|null,operation:CommunityOperation,id:string,body:Body) {
   return runIntent(account,key,operation,{workId:id,body},async db=>{
-    await lockWork(db,id);
+    const secondary=operation==='version'?recipeSourceWork(body):null;
+    if(secondary) await lockKitchenHosts(db,[id,secondary]);
+    else await lockWork(db,id);
     if (operation==='report') {
       const allowedTarget=await db.query<{kind:string}>(`select u.kind from public.works w join public.use_objects u on u.host_work_id=w.id
         where w.id=$1 and (

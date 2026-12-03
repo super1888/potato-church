@@ -2,7 +2,7 @@ import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {expect, type BrowserContext, type Page} from '@playwright/test';
-import {evidence, fitsViewport, origin, query, test} from './support';
+import {fitsViewport, origin, query, test} from './support';
 
 async function measureRoute(context: BrowserContext, page: Page, locale: 'zh' | 'en') {
   const cdp = await context.newCDPSession(page);
@@ -57,8 +57,11 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
   const clientScripts=readdirSync(chunkDir,{recursive:true,encoding:'utf8'}).filter(name=>name.endsWith('.js'));
   expect(clientScripts.length).toBeGreaterThan(0);
   for(const script of clientScripts) {
-    expect(readFileSync(join(chunkDir,script),'utf8'),script).not.toMatch(/dangerouslyAllowBrowser|OPENAI_API_KEY|offline-protocol-stub|fontkit|@img\/sharp|ticket-render|Museum(?:Text|Title|Symbols)/);
+    expect(readFileSync(join(chunkDir,script),'utf8'),script).not.toMatch(/dangerouslyAllowBrowser|OPENAI_API_KEY|offline-protocol-stub|fontkit|@img\/sharp|ticket-render|Museum(?:Text|Title|Symbols)|photo-worker|SUPABASE_STORAGE_SERVICE_KEY/);
   }
+  const mediaTrace=JSON.parse(readFileSync('.next/server/app/api/v1/media/route.js.nft.json','utf8')) as {files:string[]};
+  expect(mediaTrace.files.some(path=>path.replaceAll('\\','/').endsWith('/photo-worker.cjs'))).toBe(true);
+  expect(mediaTrace.files.some(path=>path.replaceAll('\\','/').includes('/node_modules/sharp/'))).toBe(true);
   for (const route of ['og/[id]', 'exports']) {
     const trace = JSON.parse(readFileSync('.next/server/app/api/v1/'+route+'/route.js.nft.json','utf8')) as {files:string[]};
     for (const asset of ['MuseumText.otf','MuseumTitle.ttf','MuseumSymbols.ttf','potato-armillary.svg']) {
@@ -72,7 +75,7 @@ test('首屏冷加载 · 桌面和两种语言的实际传输预算', async ({br
     method: 'Production next start on loopback. Fresh Chromium context per locale with CDP network cache disabled. All external .js response bodies actually fetched through network idle, summed by Resource Timing encodedBodySize. Inline script text (including hydration) is compressed together using Node gzip as a separate estimate of its share of the HTML. Headers and non-script HTML are excluded. This is a local transfer budget check, not field p75.',
     measurements,
   };
-  writeFileSync(join(evidence, 'first-route-js.json'), JSON.stringify(report, null, 2) + '\n');
+  writeFileSync(test.info().outputPath('first-route-js.json'), JSON.stringify(report, null, 2) + '\n');
   for (const item of measurements) expect(item.totalBytes, item.locale + ' compressed initial JS').toBeLessThanOrEqual(150000);
 });
 

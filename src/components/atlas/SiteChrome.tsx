@@ -25,6 +25,7 @@ export function SiteHeader({locale, path = ''}: ChromeProps) {
       <nav className="museum-nav" aria-label={t('nav')}>
         <a href={'/' + locale} className="museum-nav-atlas" aria-current={path.split('?')[0] === '' ? 'page' : undefined}>{t('atlas')}</a>
         <a href={'/' + locale + '/shrine'} aria-current={path.startsWith('/shrine') ? 'page' : undefined}>{t('shrine')}</a>
+        <a href={'/' + locale + '/kitchen'} aria-current={path.startsWith('/kitchen') ? 'page' : undefined}>{locale==='en'?'Kitchen':'厨房'}</a>
         <a href={'/' + locale + '/compose'} aria-current={path.startsWith('/compose') ? 'page' : undefined}>{t('compose')}</a>
       </nav>
       <nav className="museum-langs" aria-label={t('language')}>

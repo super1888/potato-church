@@ -3,23 +3,25 @@ import {useRef, useState} from 'react';
 
 export type Locale = 'zh'|'en';
 export type WriteData = {id?:string; workId?:string; sharePath?:string; useObjectId?:string; cardWorkId?:string};
-export function useCommunityWrite(locale:Locale, actor:string) {
+export type WriteFailure={code?:string;fields?:Record<string,unknown>};
+export function useCommunityWrite(locale:Locale, actor:string, describe?:(failure:WriteFailure)=>string|undefined) {
   const en=locale==='en';
-  const pending=useRef({signature:'',key:''});
+  const pending=useRef<{signature:string;key:string;file?:File}>({signature:'',key:''});
   const active=useRef(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
-  async function write<Data=WriteData>(path:string, body:Record<string,unknown>, method='POST', conditions:Record<string,string>={}) {
+  async function write<Data=WriteData>(path:string, body:Record<string,unknown>|File, method='POST', conditions:Record<string,string>={}) {
     if(active.current) return;
     active.current=true;
     setBusy(true);
     setMessage('');
-    const signature=JSON.stringify([actor,path,method,body,conditions]);
+    const file=body instanceof File?body:undefined;
+    const signature=JSON.stringify([actor,path,method,file?null:body,conditions]);
     try {
-      if(pending.current.signature!==signature) pending.current={signature,key:crypto.randomUUID()};
+      if(pending.current.signature!==signature||pending.current.file!==file) pending.current={signature,key:crypto.randomUUID(),file};
       const response=await fetch('/api/v1'+path,{
-        method,cache:'no-store',headers:{'Content-Type':'application/json','Idempotency-Key':pending.current.key,
-          'X-Expected-Account':actor,...conditions},body:JSON.stringify(body),
+        method,cache:'no-store',headers:{'Content-Type':file?'application/octet-stream':'application/json','Idempotency-Key':pending.current.key,
+          'X-Expected-Account':actor,...conditions},body:file??JSON.stringify(body),
       });
       const result=await response.json();
       if(response.status===202) {
@@ -28,6 +30,8 @@ export function useCommunityWrite(locale:Locale, actor:string) {
       }
       if(!response.ok) {
         if(response.status<500) pending.current={signature:'',key:''};
+        const detail=describe?.(result.error??{});
+        if(detail) {setMessage(detail);return;}
         if(result.error?.code==='BUDGET_ADMIN_REQUIRED') {
           setMessage(en?'Administrator access is required.':'此操作需要预算管理员权限。');
           return;

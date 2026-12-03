@@ -13,8 +13,15 @@ import {SiteHeader,SiteFooter} from '@/src/components/atlas/SiteChrome';
 import {Withdraw} from '@/src/components/Withdraw';
 import {TicketExport} from '@/src/components/exports/TicketExport';
 import {getSingleExportOptions} from '@/src/server/export-inputs';
+import {pool} from '@/src/server/db';
+import {kitchenSource,readKitchenWishes,readRecipeOrigin,readRecipeVersions,readRecipeWish,readReproductions,type KitchenSource,type KitchenWish} from '@/src/server/kitchen-read';
+import {photoOptions} from '@/src/server/photos';
+import {KitchenLinks} from '@/src/components/kitchen/KitchenLinks';
+import {Photos} from '@/src/components/kitchen/Photos';
+import {RecipeContent} from '@/src/components/kitchen/RecipeContent';
 import {Duo} from '@/src/components/community/Duo';
 import {References} from '@/src/components/community/References';
+import {ReportWork} from '@/src/components/community/ReportWork';
 import {WorkActions} from '@/src/components/community/WorkActions';
 import styles from '@/src/components/record.module.css';
 export const dynamic='force-dynamic';
@@ -47,12 +54,18 @@ export default async function WorkPage({params,searchParams}:{
   const account=await currentAccount().catch(()=>null);
   const actor=account?.id??null;
   let record,withdrawn,work,community,duo,shrine,past,original,singleOptions;
+  let photos:Awaited<ReturnType<typeof photoOptions>>=[];
+  let history:Awaited<ReturnType<typeof readRecipeVersions>>=[];
+  let related:Awaited<ReturnType<typeof readReproductions>>=[];
+  let origin:Awaited<ReturnType<typeof readRecipeOrigin>>=null;
+  let wish:Awaited<ReturnType<typeof readRecipeWish>>=null;
+  let topics:{source:KitchenSource;wishes:KitchenWish[]}[]=[];
   try {
     record=await readRecord(id,version||view==='original'?undefined:locale,actor);
     withdrawn=!record&&await withdrawnSingle(id,{locale,cursor});
     if(record?.kind==='single'||withdrawn) {
       work=record?.kind==='single'?record.work:null;
-      community=withdrawn||await getCommunity(id,{locale,cursor});
+      community=withdrawn?withdrawn.thread:await getCommunity(id,{locale,cursor});
       if(version&&version!==work?.originalVersionId) past=await getReferencedVersion(id,version);
     }
     if(record?.kind==='duo') duo=record.duo;
@@ -60,6 +73,18 @@ export default async function WorkPage({params,searchParams}:{
     if(work&&work.ownerId===actor) {
       original=work.versionId===work.originalVersionId?work:await getWork(id);
       if(!version) singleOptions=await getSingleExportOptions(id,actor,locale);
+    }
+    if(work||shrine||withdrawn) {
+      const candidates=shrine?shrine.parts.filter(part=>part.isAi&&part.recipe).map(part=>part.versionId):
+        work&&past?.state!=='withdrawn'?[version??work.originalVersionId]:[];
+      const sources=(await Promise.all(candidates.map(idVersion=>kitchenSource(pool(),id,idVersion)))).filter(source=>source!==null);
+      topics=await Promise.all(sources.map(async source=>({source,wishes:await readKitchenWishes(source,actor)})));
+      related=await readReproductions(id,version);
+    }
+    if(work?.recipe&&(past?.recipe||!version||version===work.versionId)) {
+      const shown=version??work.versionId;
+      [origin,wish,photos,history]=await Promise.all([readRecipeOrigin(id,shown),readRecipeWish(id),
+        photoOptions(id,shown,actor===work.ownerId?actor:null),readRecipeVersions(id)]);
     }
   } catch(error) {
     if(error instanceof WorkError&&error.status===400) notFound();
@@ -75,6 +100,8 @@ export default async function WorkPage({params,searchParams}:{
       {past?<><span className={styles.stamp}>{en?'Referenced version':'所引版本'}</span>
         {past.state==='available'&&<p>{past.sourceVersionId?t('translation'):t('original')} · {past.locale==='zh'?'中文':'English'}</p>}
         <h1 lang={past.locale??undefined}>{past.state==='withdrawn'?(en?'Source withdrawn':'来源已撤回'):past.text}</h1>
+        {past.recipe&&past.locale&&<><p className={styles.stamp}>{en?'Personal recipe / Family method':'个人实做／我家做法'}</p>
+          <RecipeContent recipe={past.recipe} locale={locale} language={past.locale}/></>}
         {past.subject&&<p lang={past.locale??undefined}>{past.subject}</p>}
         {past.reason&&<blockquote lang={past.locale??undefined}>{past.reason}</blockquote>}
         {past.originalCredit&&<p>{t('author')} · <span lang={past.originalLocale??undefined}>{past.originalCredit}</span></p>}
@@ -83,19 +110,21 @@ export default async function WorkPage({params,searchParams}:{
         {work&&<a href={'/'+locale+base}>{en?'Read current version':'阅读当前版本'}</a>}</>:
       work?<><p className={styles.stamp}>{work.recipe?(en?'Personal recipe / Family method':'个人实做／我家做法'):t('type')}</p><p>{translated?t('translation'):t('original')} · {work.locale==='zh'?'中文':'English'}</p>
         <h1 lang={work.locale}>{work.recipe?.name??work.conclusion}</h1>{work.subject&&work.contentKind==='original'&&<p lang={work.locale}>{work.subject}</p>}
-        {work.recipe&&<section lang={work.locale}>
-          <p>{en?'Servings':'份量'} · {work.recipe.servings}　{en?'Minutes':'分钟'} · {work.recipe.minutes}</p>
-          <h2>{en?'Ingredients and amounts':'原料与用量'}</h2><ul>{work.recipe.ingredients.map((item,i)=><li key={i}>{item}</li>)}</ul>
-          <h2>{en?'Steps':'步骤'}</h2><ol>{work.recipe.steps.map((step,i)=><li key={i}>{step}</li>)}</ol>
-        </section>}
+        {work.recipe&&<RecipeContent recipe={work.recipe} locale={locale} language={work.locale}/>}
         {work.reason&&<><h2>{work.contentKind==='original'?t('reason'):(en?'Relation or reason':'关系与理由')}</h2><blockquote lang={work.locale}>{work.reason}</blockquote></>}
         <p>{t('author')} · <span lang={work.originalLocale}>{work.originalCredit}</span></p>
         {translated&&<><p>{t('translator')} · <span lang={work.locale}>{work.credit}</span></p>
           <a href={'/'+locale+base+'?view=original'}>{t('viewOriginal')}</a></>}
         {view==='original'&&work.originalLocale!==locale&&<a href={'/'+locale+base}>{t('backToRecord')}</a>}
-        <div className={styles.actions}><a href={'/'+locale+'?eye='+id}>{t('source')}</a><a href={'/'+locale+'/compose'}>{t('compose')}</a></div>
+        <div className={styles.actions}>{work.recipe?<>
+          <a href={'/'+locale+'/kitchen'}>{en?'Kitchen':'厨房'}</a>
+          {actor===work.ownerId&&!version&&<a href={'/'+locale+'/kitchen?edit='+id}>{en?'Edit recipe':'修改实做'}</a>}
+        </>:<><a href={'/'+locale+'?eye='+id}>{t('source')}</a><a href={'/'+locale+'/compose'}>{t('compose')}</a></>}</div>
+        {work.recipe&&<Photos workId={id} versionId={work.versionId} photos={photos} locale={locale}
+          actor={actor===work.ownerId&&!version?actor:null}/>}
+        {work.recipe&&actor&&!version&&<ReportWork workId={id} locale={locale} actor={actor}/>}
         {actor&&singleOptions&&<TicketExport workId={id} useObjectId={singleOptions.useObjectId} revision={singleOptions.revision}
-          locale={locale} actor={actor} kind="single" isPublic parts={singleOptions.parts.map(p=>({
+          locale={locale} actor={actor} kind="single" isPublic photos={photos.filter(p=>p.exportable)} parts={singleOptions.parts.map(p=>({
             ...p,enabled:p.exportAllowed,granted:p.exportGranted,
           }))}/>}
         {actor===work.ownerId&&<Withdraw id={id} revision={work.revision} locale={locale}/>}</>:
@@ -105,5 +134,9 @@ export default async function WorkPage({params,searchParams}:{
         <a href={'/'+locale+'/login?returnTo='+encodeURIComponent('/'+locale+base)}>{en?'Sign in to respond':'登录后接话'}</a>)}
       {archived&&work&&!past&&<a href={'/'+locale+base+linkQuery}>{en?'Open current work':'打开当前作品'}</a>}
     </>}
+    {history.length>0&&<details><summary>{en?'Previous recipe versions':'实做历史版本'}</summary><ul>
+      {history.map(item=><li key={item.id}><a href={'/'+locale+base+'?version='+item.id}>{en?'Version ':'第 '}{item.seq}{en?'':' 版'}</a></li>)}
+    </ul></details>}
+    <KitchenLinks locale={locale} actor={actor} reproductions={related} origin={origin} wish={wish} topics={topics}/>
   </article></main><SiteFooter locale={locale}/></>;
 }

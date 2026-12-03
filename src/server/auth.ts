@@ -268,6 +268,7 @@ export function authReturnPath(locale: string, path: unknown) {
   const fallback = '/' + locale + '/compose';
   // Preserve the originating route when a reader changes the sign-in screen's language.
   if (typeof path === 'string' && /^\/(zh|en)\/(?:rights|compose|shrine|admin\/ai-budget|(?:works|duos|shrine)\/[a-f0-9-]{36})$/.test(path)) return path;
+  if (typeof path === 'string' && /^\/(zh|en)\/kitchen(?:\?(?:(?:claim|edit)=[a-f0-9-]{36}|source=[a-f0-9-]{36}&version=[a-f0-9-]{36}))?$/.test(path)) return path;
   return fallback;
 }
 export async function startOAuth(provider: string, locale: string, returnTo?: string) {

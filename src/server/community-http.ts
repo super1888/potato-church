@@ -1,6 +1,8 @@
 import {handle,json,objectBody,writeActor,writeResponse} from '../../app/api/v1/works/_http';
 import {mutateCommunity,type CommunityOperation} from './community';
 import {getCommunity} from './community-read';
+import {readRecipeOrigin,readReproductions} from './kitchen-read';
+import {publicRecord,withdrawnSingle} from './public-record';
 import {WorkError} from './works';
 
 export type WorkParams = {params:Promise<{id:string}>};
@@ -28,9 +30,16 @@ export function communityWrite(request:Request,operation:CommunityOperation,cont
 export function communityRead(request:Request,context:WorkParams) {
   return handle(async()=>{
     const query=new URL(request.url).searchParams;
-    const data=await getCommunity((await context.params).id,{limit:query.has('limit')?Number(query.get('limit')):20,
+    const {id}=await context.params;
+    const data=await getCommunity(id,{limit:query.has('limit')?Number(query.get('limit')):20,
       cursor:query.get('cursor'),locale:query.get('locale')??''});
-    if (!data) throw new WorkError(404,'NOT_FOUND');
-    return json({data},200,{ETag:'"'+data.revision+'"'});
+    const record=await publicRecord(id);
+    const withdrawn=!record&&await withdrawnSingle(id);
+    const reproductions=record||withdrawn?await readReproductions(id):[];
+    const origin=record?.kind==='single'&&record.work.recipe?await readRecipeOrigin(id,record.work.versionId):null;
+    if(!data&&!reproductions.length&&!origin) throw new WorkError(404,'NOT_FOUND');
+    const revision=data?.revision??(withdrawn?withdrawn.revision:record?.kind==='single'?record.work.revision:undefined);
+    return json({data:{...data,...(reproductions.length?{reproductions}:{}),...(origin?{recipeOrigin:origin}:{})}},200,
+      revision===undefined?{}:{ETag:'"'+revision+'"'});
   });
 }

@@ -6,11 +6,12 @@ import {lockWorks,requireConnectedSentences} from './grants';
 import {readShrine,type ShrinePart,type ShrineRecipe} from './shrine';
 import type {TicketBlock,TicketInput} from './ticket-render';
 import {WorkError,type Locale} from './works';
-import {isTicketRecipe} from './recipe';
+import {personalRecipe} from './recipe';
+import {exportPhotos} from './photos';
 import {sourceUrl} from './share-metadata';
 
 type Reader=Pick<PoolClient,'query'>;
-export type Selection={workId:string;useObjectId:string;locale:Locale;sentenceVersionIds:string[];blockIds?:string[];excerpt:boolean};
+export type Selection={workId:string;useObjectId:string;locale:Locale;sentenceVersionIds:string[];blockIds?:string[];mediaIds?:string[];excerpt:boolean};
 type Host={kind:TicketInput['kind'];revision:number;owner:string;container:string;state:string};
 type Dep={id:string;revision:number;versionId:string;useObjectId:string;purpose:string};
 type FactSource={id:string;revision:string};
@@ -79,8 +80,11 @@ function singleBlocks(p:SinglePart,locale:Locale) {
   const meta={versionId:p.versionId,isAi:false,stampCode:p.stampCode,
     credit:p.source?p.credit+(zh?' · 原作 ':' · Original ')+p.originalCredit:p.credit};
   if(p.stampCode==='personal_recipe') {
-    if(!isTicketRecipe(p.body.recipe)) throw new WorkError(422,'INVALID_RECIPE_STRUCTURE');
-    return blocks(meta,recipeText(p.body.recipe,locale),true);
+    const recipe=personalRecipe(p.body.recipe);
+    if(!recipe) throw new WorkError(422,'INVALID_RECIPE_STRUCTURE');
+    const passages=recipeText(recipe,locale);
+    if(recipe.result) passages.push({label:zh?'成品记录':'Finished dish notes',text:recipe.result});
+    return blocks(meta,passages,true);
   }
   const texts:BlockText[]=[];
   if(typeof p.body.subject==='string') texts.push({label:zh?'题面':'Subject',text:p.body.subject,kind:'title'});
@@ -190,5 +194,7 @@ export async function exportInputs(db:PoolClient,actor:string,sel:Selection) {
   // The hash also covers the exact attributed fact/source text and URL; neither
   // immutable user text nor a private question is duplicated into the manifest.
   const contentHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return {revision:host.revision,manifest:{grants,factSources,contentHash},input,canExcerpt};
+  const photos=sel.mediaIds?.length?await exportPhotos(db,useObjectId,actor,ids,sel.mediaIds):[];
+  const photoManifest=photos.map(({id,versionId,revision,grantRevision,sha256})=>({id,versionId,revision,grantRevision,sha256}));
+  return {revision:host.revision,manifest:{grants,factSources,contentHash,...(photos.length?{photos:photoManifest}:{})},input,canExcerpt,photos};
 }

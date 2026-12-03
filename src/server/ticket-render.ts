@@ -2,7 +2,7 @@ import {armillary, MissingPrintGlyph, palette, PrintPlate, wrap, wrapWithOffsets
 
 type Locale = 'zh'|'en';
 export type TicketBlock = {
-  versionId:string; label:string; text:string; credit:string; stampCode:string; isAi:boolean; kind?:'title'|'step';
+  versionId:string; label:string; text:string; credit:string; stampCode:string; isAi:boolean; kind?:'title'|'step';photo?:Buffer;
 };
 export type TicketInput = {
   locale:Locale; kind:'single'|'duo'|'shrine'; sourceUrl:string; excerpt:boolean; blocks:TicketBlock[];
@@ -25,6 +25,7 @@ const continuationTitles={
 const MAX_PAGES = 4;
 const bodyTop = 265, footerBottom = 1500, bodyWidth = 978;
 const lineHeight = 57;
+const photoHeight = 350;
 const localAi = 'AI 生成 / AI-generated';
 const setAi = '本组含 AI 生成内容 / Set includes AI-generated content';
 const excerptMark = '节选 / Excerpt';
@@ -88,6 +89,12 @@ export function paginateTickets(input:TicketInput):Page[] {
   const sentences = new Intl.Segmenter(input.locale,{granularity:'sentence'});
   input.blocks.forEach((block,index) => {
     const firstHeading=pieceHeading(block,index,input);
+    if(block.photo) {
+      const whole={...firstHeading,height:firstHeading.height+photoHeight};
+      if(room(pageOf([...current,whole],input,hasAi))<0) finish();
+      place(whole,index);
+      return;
+    }
     let lines;
     try {lines=wrapWithOffsets(block.text,bodyWidth,38);}
     catch(error) {
@@ -172,6 +179,7 @@ export async function renderTickets(input:TicketInput) {
       plate.art('<path d="M104 '+(y+2)+'v27" stroke="'+(p.block.isAi?olive:brass)+'" stroke-width="5"/>');
       for (const line of p.meta) {plate.text(line,119,y+28,27);y+=39;}
       for (const line of p.body) {plate.text(line,104,y+41,38);y+=lineHeight;}
+      if(p.block.photo) {plate.photo(p.block.photo,104,y,bodyWidth,photoHeight);y+=photoHeight;}
       y+=42;
     }
     const gap=page.footerTop-y;

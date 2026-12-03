@@ -3,6 +3,7 @@ import type {PoolClient} from 'pg';
 import {pool,validId} from './db';
 import {exportHost,exportInputs,type Selection} from './export-inputs';
 import {grantPrecondition} from './grants';
+import {verifyPhotoBytes} from './photos';
 import {intentDigest} from './s2-intents';
 import type {renderTickets} from './ticket-render';
 import {completeIntent,intentByKey,lockExportQuota,outcome,requireIntentKey,WorkError,type Intent} from './works';
@@ -26,8 +27,8 @@ function positiveSetting(name:string,fallback:number) {
 }
 
 function selection(body:Record<string,unknown>):Selection {
-  const {locale,useObjectId,workId,template,excerpt=false,sentenceVersionIds,blockIds}=body;
-  if(Object.keys(body).some(k=>!['locale','useObjectId','workId','expectedRevision','template','excerpt','sentenceVersionIds','blockIds'].includes(k)))
+  const {locale,useObjectId,workId,template,excerpt=false,sentenceVersionIds,blockIds,mediaIds}=body;
+  if(Object.keys(body).some(k=>!['locale','useObjectId','workId','expectedRevision','template','excerpt','sentenceVersionIds','blockIds','mediaIds'].includes(k)))
     throw new WorkError(422,'UNKNOWN_FIELD');
   if(template!=='museum-ticket'||locale!=='en'&&locale!=='zh'||typeof excerpt!=='boolean') throw new WorkError(422,'INVALID_TEMPLATE');
   if(typeof workId!=='string'||!validId(workId)||typeof useObjectId!=='string'||!validId(useObjectId)) throw new WorkError(422,'INVALID_ID');
@@ -36,7 +37,11 @@ function selection(body:Record<string,unknown>):Selection {
   if(new Set(ids).size!==ids.length) throw new WorkError(422,'INVALID_SENTENCES');
   if(blockIds!==undefined&&(!excerpt||!Array.isArray(blockIds)||!blockIds.length||blockIds.some(id=>typeof id!=='string'||!/^([0-9a-f-]{36}):([0-9]{1,9})$/.test(id)||!ids.includes(id.split(':')[0]))||
     new Set(blockIds).size!==blockIds.length)) throw new WorkError(422,'INVALID_BLOCK_SELECTION');
-  return {locale,useObjectId:useObjectId.toLowerCase(),workId:workId.toLowerCase(),sentenceVersionIds:ids,excerpt,...(blockIds?{blockIds}:{})};
+  if(mediaIds!==undefined&&(!Array.isArray(mediaIds)||!mediaIds.length||mediaIds.length>8||
+    !mediaIds.every(id=>typeof id==='string'&&validId(id))||new Set(mediaIds.map(id=>id.toLowerCase())).size!==mediaIds.length))
+    throw new WorkError(422,'INVALID_PHOTO_SELECTION');
+  return {locale,useObjectId:useObjectId.toLowerCase(),workId:workId.toLowerCase(),sentenceVersionIds:ids,excerpt,
+    ...(blockIds?{blockIds}:{}),...(mediaIds?{mediaIds:mediaIds.map(id=>id.toLowerCase())}:{})};
 }
 
 async function inTransaction<T>(work:(db:PoolClient)=>Promise<T>) {
@@ -97,8 +102,13 @@ export async function createExport(actor:string,key:string|null,body:Record<stri
     const initial=await inTransaction(db=>exportInputs(db,actor,sel));
     if(grantPrecondition(headers,body.expectedRevision)!==initial.revision) throw new WorkError(412,'VERSION_CHANGED');
     const {renderTickets,ExportEnvelopeError}=await import('./ticket-render');
+    const photoBlocks=[];
+    for(const photo of initial.photos) {
+      const author=initial.input.blocks.find(block=>block.versionId===photo.versionId)!;
+      photoBlocks.push({...author,kind:undefined,label:sel.locale==='zh'?'成品照':'Finished dish photo',text:'',photo:await verifyPhotoBytes(photo)});
+    }
     let pages;
-    try { pages=await (render??renderTickets)(initial.input); }
+    try { pages=await (render??renderTickets)({...initial.input,blocks:[...initial.input.blocks,...photoBlocks]}); }
     catch(error) {
       if(!(error instanceof ExportEnvelopeError)) throw error;
       const {reason,block,label,maxPages}=error.details;
@@ -109,9 +119,9 @@ export async function createExport(actor:string,key:string|null,body:Record<stri
       if(!isDeepStrictEqual(latest.manifest,initial.manifest)||latest.revision!==initial.revision)
         throw new WorkError(410,'WORK_WITHDRAWN');
       await db.query(`insert into public.ticket_exports
-        (id,account_id,use_object_id,locale,version_ids,block_ids,excerpt,dependency_manifest,pixels_expires_at)
-        values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+$9::integer*interval '24 hours')`,
-        [claim.id,actor,sel.useObjectId,sel.locale,sel.sentenceVersionIds,sel.blockIds??null,sel.excerpt,latest.manifest,retentionDays]);
+        (id,account_id,use_object_id,locale,version_ids,block_ids,excerpt,dependency_manifest,pixels_expires_at,media_ids)
+        values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+$9::integer*interval '24 hours',$10)`,
+        [claim.id,actor,sel.useObjectId,sel.locale,sel.sentenceVersionIds,sel.blockIds??null,sel.excerpt,latest.manifest,retentionDays,sel.mediaIds??null]);
       for(const [index,page] of pages.entries()) {
         await db.query(`insert into public.ticket_export_pages(export_id,page_number,version_ids,content_range,png)
           values($1,$2,$3,$4,$5)`,[claim.id,index+1,page.versionIds,page.range,page.png]);
@@ -119,7 +129,7 @@ export async function createExport(actor:string,key:string|null,body:Record<stri
       return {status:201,ref:{id:claim.id}};
     });
   } catch(error) {
-    if(!(error instanceof WorkError)) throw error;
+    if(!(error instanceof WorkError)||error.status>=500) throw error;
     return completeIntent(claim,async()=>{throw error;});
   }
 }
@@ -150,7 +160,7 @@ export async function purgeExpiredExportPixels(db:Pick<PoolClient,'query'>) {
 // GET and idempotent replay. No standalone public path to the stored bytes exists.
 async function authorizedExport(db:PoolClient,actor:string,id:string) {
   const {rows:[row]}=await db.query<Stored>(`select x.locale,x.use_object_id as "useObjectId",u.host_work_id as "workId",
-    x.version_ids as "sentenceVersionIds",x.block_ids as "blockIds",x.excerpt,x.dependency_manifest as manifest
+    x.version_ids as "sentenceVersionIds",x.block_ids as "blockIds",x.media_ids as "mediaIds",x.excerpt,x.dependency_manifest as manifest
     from public.ticket_exports x join public.use_objects u on x.use_object_id=u.id where x.id=$1 and x.account_id=$2`,[id,actor]);
   if(!row) return null;
   try {

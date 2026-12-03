@@ -1,6 +1,8 @@
 import {createHmac,timingSafeEqual} from 'node:crypto';
+import type {PoolClient} from 'pg';
 import {pool} from './db';
 import type {Interaction} from './community';
+import {personalRecipe,type PersonalRecipe} from './recipe';
 import {validId,WorkError,type Locale} from './works';
 
 export type SentenceProjection = {
@@ -51,13 +53,14 @@ function decodeCursor(token:string,workId:string,locale:string):Boundary {
 
 export type ArchivedSentence = SentenceProjection & {
   subject:string|null; reason:string|null; originalCredit:string|null; originalLocale:Locale|null; sourceVersionId:string|null;
+  recipe?:PersonalRecipe;
 };
-export async function getReferencedVersion(workId:string,versionId:string):Promise<ArchivedSentence|null> {
+export async function getReferencedVersion(workId:string,versionId:string,db:Pick<PoolClient,'query'>=pool()):Promise<ArchivedSentence|null> {
   if (!validId(workId) || !validId(versionId)) return null;
   // Each exact version needs its own display history. A translation also depends on its original.
   // An existing withdrawn row is proof of a formerly granted use; a never-published version has no public tombstone.
-  const result=await pool().query<ArchivedSentence>(`with candidate as (
-    select v.id,v.work_id,v.source_version_id,v.body,v.credit,v.locale,
+  const result=await db.query<ArchivedSentence & {recipeBody:unknown}>(`with candidate as (
+    select v.id,v.work_id,v.source_version_id,v.body,v.credit,v.locale,v.stamp_code,
         orig.credit as original_credit,orig.locale as original_locale,
         (w.state='published' and g.state='granted' and og.state='granted') as visible
     from public.works w join public.use_objects u on u.host_work_id=w.id and u.kind='single'
@@ -67,15 +70,20 @@ export async function getReferencedVersion(workId:string,versionId:string):Promi
     join public.sentence_grants g on g.use_object_id=u.id and g.sentence_version_id=v.id and g.purpose='display'
     join public.sentence_grants og on og.use_object_id=u.id and og.sentence_version_id=orig.id and og.purpose='display'
     where w.id=$1 and w.published_at is not null and w.state in ('published','withdrawn','moderated')
-      and v.author_kind='human' and v.stamp_code='fiction' and orig.author_kind='human' and orig.stamp_code='fiction'
+      and v.author_kind='human' and orig.author_kind='human' and v.stamp_code=orig.stamp_code
+      and v.stamp_code in ('fiction','personal_recipe')
   ) select work_id as "workId",id as "versionId",case when visible then 'available' else 'withdrawn' end as state,
-    case when visible then coalesce(body->>'text',body->>'conclusion') end as text,
+    case when visible then coalesce(body->>'text',body->>'conclusion',body#>>'{recipe,name}') end as text,
+    case when visible and stamp_code='personal_recipe' then body->'recipe' end as "recipeBody",
     case when visible then credit end as credit,case when visible then locale end as locale,
     case when visible then body->>'subject' end as subject,case when visible then body->>'reason' end as reason,
     case when visible then source_version_id end as "sourceVersionId",
     case when visible then original_locale end as "originalLocale",case when visible then original_credit end as "originalCredit"
     from candidate`,[workId,versionId]);
-  return result.rows[0]??null;
+  if(!result.rows[0]) return null;
+  const {recipeBody,...line}=result.rows[0];
+  const recipe=personalRecipe(recipeBody);
+  return recipe?{...line,recipe}:line;
 }
 
 export async function getCommunity(id:string, options:{limit?:number;cursor?:string|null;locale?:string}={}):Promise<Community|null> {

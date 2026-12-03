@@ -1,10 +1,10 @@
-import {isTicketRecipe} from './recipe';
+import {personalRecipe,type PersonalRecipe} from './recipe';
 import {isOfficialByline} from './official-ai';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool, validId } from './db';
 import { readInscriptionResult } from './ai-card';
-import { getShrineByWork, readShrineResult, type ShrineRecipe } from './shrine';
+import { getShrineByWork, readShrineResult } from './shrine';
 import { getDuoByWork, getGrantResult } from './grant-reads';
 export { validId } from './db';
 
@@ -13,7 +13,7 @@ export type Work = {
   id: string; ownerId: string; revision: number; versionId: string; useObjectId: string;
   originalVersionId: string; originalLocale: Locale; originalCredit: string;
   locale: Locale; stampCode: string; isAi: boolean; contentKind: string;
-  subject: string; reason: string; conclusion: string; credit: string; recipe?:ShrineRecipe;
+  subject: string; reason: string; conclusion: string; credit: string; recipe?:PersonalRecipe;
 };
 export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusion' | 'credit'> & {
   displayConsent: true;
@@ -76,16 +76,15 @@ const publicWork = `
 
 export async function getWork(id: string, locale?: string): Promise<Work | null> {
   if (!validId(id)) return null;
-  const result = await pool().query<Work & {recipeBody:ShrineRecipe|null}>(`
+  const result = await pool().query<Work & {recipeBody:unknown}>(`
     select p.*, case when p."stampCode"='personal_recipe' then v.body->'recipe' end as "recipeBody"
     from (${publicWork} and w.id=$2 and orig.stamp_code in ('fiction','personal_recipe')) p
     join public.content_versions v on v.id=p."versionId"`, [locale ?? null, id]);
   if (!result.rows.length) return null;
   const {recipeBody, ...work}=result.rows[0];
   if (work.stampCode==='personal_recipe') {
-    if (!isTicketRecipe(recipeBody)) return null;
-    const {name,ingredients,minutes,servings,steps}=recipeBody;
-    return {...work,subject:work.subject??'',recipe:{name,ingredients,minutes,servings,steps}};
+    const recipe=personalRecipe(recipeBody);
+    return recipe?{...work,subject:work.subject??'',recipe}:null;
   }
   return work;
 }
@@ -145,7 +144,7 @@ export type WorkOutcome = {
   status: number; operationId: string;
   data?: Partial<Work> & {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
-    mode?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
+    mode?:string; purpose?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
   };
   fields?:ErrorFields; code?: string; resetAt?:string; missingFields?:string[];
 };
@@ -173,6 +172,16 @@ export async function outcome(intent: Intent): Promise<WorkOutcome> {
     ...(intent.missing_fields ? {missingFields:intent.missing_fields} : {}),
     ...(intent.reset_at ? {resetAt:intent.reset_at.toISOString()} : {})};
   const ref = intent.result_ref;
+  if((intent.operation==='kitchen_vote'||intent.operation==='kitchen_claim')&&ref) {
+    const {readKitchenReceipt}=await import('./kitchen');
+    const current=await readKitchenReceipt(intent.account_id,intent.operation,ref);
+    return current?{status:intent.http_status!,operationId,data:current}:{status:410,operationId,code:'WORK_WITHDRAWN'};
+  }
+  if(['photo_upload','photo_grant','photo_withdraw'].includes(intent.operation)&&ref) {
+    const {readPhotoReceipt}=await import('./photos');
+    const current=await readPhotoReceipt(intent.account_id,intent.operation,ref);
+    return current?{status:intent.http_status!,operationId,data:current}:{status:410,operationId,code:'WORK_WITHDRAWN'};
+  }
   if (intent.operation==='export' && ref) {
     const {readExport}=await import('./exports');
     try {
@@ -236,9 +245,13 @@ export async function getOperation(account: string, id: string) {
 
 async function applyAction(client: PoolClient, account: string, action: Action): Promise<string> {
   if (action.kind === 'publish') {
+    await client.query('insert into public.accounts(id) values ($1) on conflict (id) do nothing', [account]);
+    if(action.body.kind==='personal_recipe') {
+      const {publishRecipe}=await import('./kitchen');
+      return publishRecipe(client,account,action.body);
+    }
     const {locale, subject, reason, conclusion, credit} = parseSubmission(action.body);
     const id = randomUUID();
-    await client.query('insert into public.accounts(id) values ($1) on conflict (id) do nothing', [account]);
     await client.query('select public.create_s1_work($1,$2,$3,$4,$5,$6,$7)', [id, account, locale, subject, reason, conclusion, credit]);
     return id;
   }
@@ -280,9 +293,9 @@ export async function mutateWork(account: string, key: string | null, action: Ac
     }
   }
   // Canonicalize only representation. Validate required fields after a matching intent has been resolved.
-  const digest = signature(JSON.stringify(action.kind === 'withdraw'
-    ? ['withdraw', action.id, action.revision]
-    : publicationFingerprint(action.body)));
+  const digest = action.kind==='publish'&&action.body.kind==='personal_recipe'
+    ? (await import('./s2-intents')).intentDigest('publish_recipe',action.body)
+    : signature(JSON.stringify(action.kind==='withdraw'?['withdraw',action.id,action.revision]:publicationFingerprint(action.body)));
   return executeIntent(account, key, action.kind, digest, async client => ({
     status: action.kind === 'publish' ? 201 : 200,
     workId: await applyAction(client, account, action),
@@ -306,13 +319,13 @@ export async function lockExportQuota(db:PoolClient,account:string) {
   await db.query("select pg_advisory_xact_lock(hashtextextended('ticket-export:' || $1::uuid::text, 0))",[account]);
 }
 
-export async function claimIntent(account:string,key:string|null,operation:string,digest:string):Promise<{claim:Intent}|{receipt:Intent}> {
+export async function claimIntent(account:string,key:string|null,operation:string,digest:string,leaseSeconds=10):Promise<{claim:Intent}|{receipt:Intent}> {
   requireIntentKey(key);
   const identity = [account, operation, key];
   const inserted = await pool().query<Intent>(`
-    insert into public.operation_intents(account_id,operation,intent_key,digest)
-    values ($1,$2,$3,$4)
-    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity,digest]);
+    insert into public.operation_intents(account_id,operation,intent_key,digest,lease_until)
+    values ($1,$2,$3,$4,clock_timestamp()+$5::integer*interval '1 second')
+    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity,digest,leaseSeconds]);
   let claim = inserted.rows[0];
   if (!claim) {
     const previous=await intentByKey(pool(),account,operation,key,digest);
@@ -322,7 +335,7 @@ export async function claimIntent(account:string,key:string|null,operation:strin
       select id from public.operation_intents where id=$1 and state='pending' and lease_until<=clock_timestamp()
       for update skip locked
     ) update public.operation_intents i set execution_generation=i.execution_generation+1,
-      lease_until=clock_timestamp()+interval '10 seconds' from idle where i.id=idle.id returning i.*`, [previous.id]);
+      lease_until=clock_timestamp()+$2::integer*interval '1 second' from idle where i.id=idle.id returning i.*`, [previous.id,leaseSeconds]);
     claim = takeover.rows[0];
     if (!claim) return {receipt:previous};
   }
@@ -352,7 +365,7 @@ export async function completeIntent(claim:Intent,apply:(client:PoolClient)=>Pro
       from public.operation_intents where id=$1 for update`, [claim.id])).rows[0];
     if(!locked) throw new WorkError(404,'NOT_FOUND');
     if (locked.state !== 'pending' || locked.execution_generation !== claim.execution_generation ||
-      (claim.operation==='export'&&locked.lease_expired)) {
+      ((claim.operation==='export'||claim.operation==='photo_upload')&&locked.lease_expired)) {
       await client.query('rollback');
       return outcome(locked);
     }
