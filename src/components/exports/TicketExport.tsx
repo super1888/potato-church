@@ -70,7 +70,10 @@ export function TicketExport({workId,useObjectId,revision,actor,locale,kind,part
       const response=await fetch(url,{cache:'no-store'});
       if(!response.ok) {
         setReceipt(null);
-        setDownloadStatus(en?'Download unavailable. Reload to check the source and its permissions.':'目前无法下载。请刷新页面核对来源与授权。');
+        const failure=response.status===410?await response.json().catch(()=>null):null;
+        setDownloadStatus(failure?.error?.code==='EXPORT_EXPIRED'?
+          (en?'These ticket images have expired. Generate a new preview.':'票根图片已过期，请重新生成预览。'):
+          (en?'Download unavailable. Reload to check the source and its permissions.':'目前无法下载。请刷新页面核对来源与授权。'));
         return;
       }
       const href=URL.createObjectURL(await response.blob());
@@ -114,7 +117,7 @@ export function TicketExport({workId,useObjectId,revision,actor,locale,kind,part
     <div ref={resultStatus} tabIndex={-1} role="status">{receipt&&(en?receipt.pages.length+' ticket page(s) ready.':'已生成 '+receipt.pages.length+' 张票根。')}{' '}{downloadStatus}</div>
     {receipt&&<ol className={styles.pages}>{receipt.pages.map(page=><li key={page.n}>
       <img width="1200" height="1600" src={page.url} alt={(en?'Ticket preview ':'票根预览 ')+page.n+'/'+receipt.pages.length}
-        onError={()=>setDownloadStatus(en?'Preview unavailable. Check current permissions before downloading.':'预览暂不可用，请核对当前授权。')}/>
+        onError={()=>setDownloadStatus(en?'Preview unavailable. Check permissions and generate a new preview.':'预览暂不可用，请核对授权后重新生成。')}/>
       <p><strong>{en?'Page ':'第 '}{page.n}/{receipt.pages.length}{en?'':' 张'}</strong> · {page.range}</p>
       <button type="button" disabled={downloading} onClick={()=>download(page.n,page.url)}>
         {en?'Download page '+page.n:'下载第 '+page.n+' 张'}</button>

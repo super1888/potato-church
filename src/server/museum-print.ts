@@ -56,27 +56,39 @@ export function measure(value:string, size:number, face:Face='body') {
 // Keep word boundaries when possible; a long word/URL can wrap between graphemes.
 // Preserve explicit line breaks, including empty lines.
 export function wrap(text:string,width:number,size:number,face:Face='body'):string[] {
-  const lines:string[] = [];
-  for (const paragraph of text.replace(/\t/g,'    ').replace(/\r\n?/g,'\n').split('\n')) {
+  return wrapWithOffsets(text,width,size,face).map(line=>line.text);
+}
+
+export function wrapWithOffsets(text:string,width:number,size:number,face:Face='body') {
+  const lines:{text:string;end:number}[]=[];
+  let end=0;
+  const paragraphs=text.split(/(\r\n?|\n)/);
+  const print=(value:string)=>value.replace(/\t/g,'    ');
+  const measureLine=(value:string)=>measure(print(value),size,face);
+  function push(line:string,separator='') {
+    end+=line.length+separator.length;
+    lines.push({text:print(line),end});
+  }
+  for(let i=0;i<paragraphs.length;i+=2) {
     let line = '';
-    for (const {segment} of words.segment(paragraph)) {
-      if (measure(line + segment,size,face) <= width) { line += segment; continue; }
+    for (const {segment} of words.segment(paragraphs[i])) {
+      if (measureLine(line+segment) <= width) { line += segment; continue; }
       if (line && closingPunctuation.test(segment)) {
         const previous=Array.from(characters.segment(line)).at(-1)!;
-        if (previous.index && measure(previous.segment+segment,size,face)<=width) {
-          lines.push(line.slice(0,previous.index));
+        if (previous.index && measureLine(previous.segment+segment)<=width) {
+          push(line.slice(0,previous.index));
           line=previous.segment+segment;
           continue;
         }
       }
-      if (line) {lines.push(line); line='';}
-      if (measure(segment,size,face) <= width) {line=segment; continue;}
+      if (line) {push(line); line='';}
+      if (measureLine(segment) <= width) {line=segment; continue;}
       for (const {segment:grapheme} of characters.segment(segment)) {
-        if (line && measure(line+grapheme,size,face)>width) {lines.push(line); line='';}
+        if (line && measureLine(line+grapheme)>width) {push(line); line='';}
         line += grapheme;
       }
     }
-    lines.push(line);
+    push(line,paragraphs[i+1]);
   }
   return lines;
 }

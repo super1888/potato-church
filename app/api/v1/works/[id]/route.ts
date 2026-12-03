@@ -1,4 +1,4 @@
-import {publicRecord} from '@/src/server/public-record';
+import {publicRecord,withdrawnSingle} from '@/src/server/public-record';
 import {getReferencedVersion} from '@/src/server/community-read';
 import {WorkError} from '@/src/server/works';
 import {handle, json} from '../_http';
@@ -13,8 +13,17 @@ export function GET(request:Request, {params}:{params:Promise<{id:string}>}) {
     const locale = query.get('locale');
     if (locale && locale !== 'zh' && locale !== 'en') throw new WorkError(400,'INVALID_LOCALE');
     const record=await publicRecord(id,locale==='zh'||locale==='en'?locale:undefined);
-    if (!record) throw new WorkError(404,'NOT_FOUND');
     const version = query.get('version');
+    if(!record) {
+      const withdrawn=await withdrawnSingle(id,{limit:1});
+      if(!withdrawn) throw new WorkError(404,'NOT_FOUND');
+      if(version!==null) {
+        const line=await getReferencedVersion(id,version);
+        if(!line) throw new WorkError(404,'NOT_FOUND');
+        return json({data:line});
+      }
+      return json({data:{id,state:'withdrawn',revision:withdrawn.revision,referencesPath:'/api/v1/works/'+id+'/references'}});
+    }
     if (version !== null) {
       const line = record.kind==='single' && await getReferencedVersion(id,version);
       if (line) return json({data:line});

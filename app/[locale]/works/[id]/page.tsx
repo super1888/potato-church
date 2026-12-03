@@ -1,5 +1,5 @@
 import {cache} from 'react';
-import {publicRecord} from '@/src/server/public-record';
+import {publicRecord,withdrawnSingle} from '@/src/server/public-record';
 import {shareMetadata} from '@/src/server/share-metadata';
 import {notFound} from 'next/navigation';
 import {getTranslations} from 'next-intl/server';
@@ -24,7 +24,10 @@ export async function generateMetadata({params}:{params:Params}) {
   const {locale,id}=await params;
   if ((locale!=='zh' && locale!=='en') || !validId(id)) notFound();
   let record;
-  try { record=await readRecord(id); } catch { return {}; }
+  try {
+    record=await readRecord(id);
+    if(!record&&await withdrawnSingle(id,{limit:1})) return {};
+  } catch { return {}; }
   if (!record) notFound();
   return shareMetadata(locale,record.kind,id);
 }
@@ -43,13 +46,14 @@ export default async function WorkPage({params,searchParams}:{
   const path=base+(query.size?'?'+query:'');
   const account=await currentAccount().catch(()=>null);
   const actor=account?.id??null;
-  let record,work,community,duo,shrine,past,original,singleOptions;
+  let record,withdrawn,work,community,duo,shrine,past,original,singleOptions;
   try {
     record=await readRecord(id,version||view==='original'?undefined:locale,actor);
-    if(record?.kind==='single') {
-      work=record.work;
-      community=await getCommunity(id,{locale,cursor});
-      if(version&&version!==work.originalVersionId) past=await getReferencedVersion(id,version);
+    withdrawn=!record&&await withdrawnSingle(id,{locale,cursor});
+    if(record?.kind==='single'||withdrawn) {
+      work=record?.kind==='single'?record.work:null;
+      community=withdrawn||await getCommunity(id,{locale,cursor});
+      if(version&&version!==work?.originalVersionId) past=await getReferencedVersion(id,version);
     }
     if(record?.kind==='duo') duo=record.duo;
     if(record?.kind==='shrine') shrine=version?selectShrineVersion(record.shrine,version):record.shrine;
@@ -61,7 +65,7 @@ export default async function WorkPage({params,searchParams}:{
     if(error instanceof WorkError&&error.status===400) notFound();
     return <Offline locale={locale} retryPath={'/'+locale+path}/>;
   }
-  if((!work&&!duo&&!shrine)||(version&&version!==work?.originalVersionId&&!past&&!shrine)) notFound();
+  if((!work&&!duo&&!shrine&&!withdrawn)||(version&&version!==work?.originalVersionId&&!past&&!shrine)) notFound();
   const t=await getTranslations({locale,namespace:'Work'});
   const translated=work&&work.versionId!==work.originalVersionId;
   const archived=Boolean(version);

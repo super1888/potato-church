@@ -5,11 +5,26 @@ import {exportHost,exportInputs,type Selection} from './export-inputs';
 import {grantPrecondition} from './grants';
 import {intentDigest} from './s2-intents';
 import type {renderTickets} from './ticket-render';
-import {claimIntent,completeIntent,outcome,WorkError} from './works';
+import {completeIntent,intentByKey,lockExportQuota,outcome,requireIntentKey,WorkError,type Intent} from './works';
 
 type Render=typeof renderTickets;
 type PageInfo={n:number;range:string;versionIds:string[]};
 type Stored=Selection & {manifest:Awaited<ReturnType<typeof exportInputs>>['manifest']};
+// Keep in sync with the statically analyzed maxDuration on POST /api/v1/exports.
+const leaseSeconds=30;
+
+export class ExportQuotaError extends WorkError {
+  constructor(readonly resetAt:Date) {super(429,'EXPORT_DAILY_LIMIT');}
+}
+
+function positiveSetting(name:string,fallback:number) {
+  const raw=process.env[name];
+  if(raw===undefined) return fallback;
+  const value=Number(raw);
+  if(!/^\d+$/.test(raw)||!Number.isInteger(value)||value<1||value>2_147_483_647) throw new Error('Invalid '+name);
+  return value;
+}
+
 function selection(body:Record<string,unknown>):Selection {
   const {locale,useObjectId,workId,template,excerpt=false,sentenceVersionIds,blockIds}=body;
   if(Object.keys(body).some(k=>!['locale','useObjectId','workId','expectedRevision','template','excerpt','sentenceVersionIds','blockIds'].includes(k)))
@@ -37,14 +52,43 @@ async function inTransaction<T>(work:(db:PoolClient)=>Promise<T>) {
   } finally {client.release();}
 }
 
+async function claimExport(actor:string,key:string|null,digest:string,sel:Selection) {
+  requireIntentKey(key);
+  return inTransaction(async db=>{
+    await lockExportQuota(db,actor);
+    const previous=await intentByKey(db,actor,'export',key,digest);
+    if(previous&&(previous.state!=='pending'||!previous.lease_expired)) return {receipt:previous};
+
+    const {rows:[quota]}=await db.query<{day:string;used:number;resetAt:Date}>(`with moment as (
+      select statement_timestamp() as checked_at,(statement_timestamp() at time zone 'UTC')::date as day
+    ) select day::text,((day+1)::timestamp at time zone 'UTC') as "resetAt",
+      (select count(*)::integer from public.operation_intents i
+        where i.account_id=$1 and i.operation='export' and i.export_quota_day=moment.day
+          and (i.state='succeeded' or (i.state='pending' and i.lease_until>moment.checked_at))) as used
+      from moment`,[actor]);
+    if(quota.used>=positiveSetting('POTATO_EXPORT_DAILY_LIMIT',20)) throw new ExportQuotaError(quota.resetAt);
+
+    const {rows:[claim]}=previous
+      ? await db.query<Intent>(`update public.operation_intents set execution_generation=execution_generation+1,
+          lease_until=clock_timestamp()+$3::integer*interval '1 second',export_quota_day=$2 where id=$1 returning *`,
+          [previous.id,quota.day,leaseSeconds])
+      : await db.query<Intent>(`insert into public.operation_intents
+          (account_id,operation,intent_key,digest,export_request,export_quota_day,lease_until)
+          values($1,'export',$2,$3,$4,$5,clock_timestamp()+$6::integer*interval '1 second') returning *`,
+          [actor,key,digest,sel,quota.day,leaseSeconds]);
+    return {claim};
+  });
+}
+
 export async function createExport(actor:string,key:string|null,body:Record<string,unknown>,headers=new Headers(),render?:Render) {
   const digest=intentDigest('export',{body,match:headers.get('if-match'),none:headers.get('if-none-match')});
   const sel=selection(body);
   await exportHost(pool(),actor,sel.workId,sel.useObjectId);
-  const result=await claimIntent(actor,key,'export',digest,sel);
-  if('receipt' in result) return outcome(result.receipt);
+  const result=await claimExport(actor,key,digest,sel);
+  if(result.receipt) return outcome(result.receipt);
   const claim=result.claim;
   try {
+    const retentionDays=positiveSetting('POTATO_EXPORT_RETENTION_DAYS',7);
     const initial=await inTransaction(db=>exportInputs(db,actor,sel));
     if(grantPrecondition(headers,body.expectedRevision)!==initial.revision) throw new WorkError(412,'VERSION_CHANGED');
     const {renderTickets,ExportEnvelopeError}=await import('./ticket-render');
@@ -53,14 +97,16 @@ export async function createExport(actor:string,key:string|null,body:Record<stri
     catch(error) {
       if(!(error instanceof ExportEnvelopeError)) throw error;
       const {reason,block,label,maxPages}=error.details;
-      throw new WorkError(422,'EXPORT_ENVELOPE',{reason,block,label,maxPages});
+      throw new WorkError(422,'EXPORT_ENVELOPE',{reason,block,label,maxPages,canExcerpt:initial.canExcerpt[block-1]??false});
     }
     return completeIntent(claim,async db=>{
       const latest=await exportInputs(db,actor,sel);
       if(!isDeepStrictEqual(latest.manifest,initial.manifest)||latest.revision!==initial.revision)
         throw new WorkError(410,'WORK_WITHDRAWN');
-      await db.query(`insert into public.ticket_exports(id,account_id,use_object_id,locale,version_ids,block_ids,excerpt,dependency_manifest)
-        values($1,$2,$3,$4,$5,$6,$7,$8)`,[claim.id,actor,sel.useObjectId,sel.locale,sel.sentenceVersionIds,sel.blockIds??null,sel.excerpt,latest.manifest]);
+      await db.query(`insert into public.ticket_exports
+        (id,account_id,use_object_id,locale,version_ids,block_ids,excerpt,dependency_manifest,pixels_expires_at)
+        values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+$9::integer*interval '24 hours')`,
+        [claim.id,actor,sel.useObjectId,sel.locale,sel.sentenceVersionIds,sel.blockIds??null,sel.excerpt,latest.manifest,retentionDays]);
       for(const [index,page] of pages.entries()) {
         await db.query(`insert into public.ticket_export_pages(export_id,page_number,version_ids,content_range,png)
           values($1,$2,$3,$4,$5)`,[claim.id,index+1,page.versionIds,page.range,page.png]);
@@ -85,6 +131,16 @@ export async function exportRequestFailure(actor:string,sel:Selection) {
   }
 }
 
+async function clearPixels(db:PoolClient,id:string) {
+  await db.query('update public.ticket_export_pages set png=null where export_id=$1 and png is not null',[id]);
+}
+
+export async function purgeExpiredExportPixels(db:Pick<PoolClient,'query'>) {
+  const {rowCount}=await db.query(`update public.ticket_export_pages p set png=null from public.ticket_exports x
+    where p.export_id=x.id and p.png is not null and x.pixels_expires_at<=statement_timestamp()`);
+  return rowCount??0;
+}
+
 // All page/receipt reads go through this projection, including HEAD, conditional
 // GET and idempotent replay. No standalone public path to the stored bytes exists.
 async function authorizedExport(db:PoolClient,actor:string,id:string) {
@@ -94,29 +150,49 @@ async function authorizedExport(db:PoolClient,actor:string,id:string) {
   if(!row) return null;
   try {
     const current=await exportInputs(db,actor,row);
-    if(!isDeepStrictEqual(current.manifest,row.manifest)) return null;
-    return {id,useObjectId:row.useObjectId,workId:row.workId,sourceUrl:current.input.sourceUrl,excerpt:row.excerpt};
+    if(isDeepStrictEqual(current.manifest,row.manifest))
+      return {id,useObjectId:row.useObjectId,workId:row.workId,sourceUrl:current.input.sourceUrl,excerpt:row.excerpt};
   } catch(error) {
-    if(error instanceof WorkError && error.status>=400 && error.status<500) return null;
-    throw error;
+    if(!(error instanceof WorkError) || error.status<400 || error.status>=500) throw error;
   }
+  await clearPixels(db,id);
+  return null;
 }
-export async function readExport(actor:string,id:string) {
-  if(!validId(id)) return null;
-  return inTransaction(async db=>{
+
+const expired=Symbol('expired export pixels');
+type ExportInfo=NonNullable<Awaited<ReturnType<typeof authorizedExport>>>;
+async function readStoredExport<T>(actor:string,id:string,read:(db:PoolClient,info:ExportInfo)=>Promise<T|null|typeof expired>) {
+  const result=await inTransaction(async db=>{
     const info=await authorizedExport(db,actor,id);
     if(!info) return null;
-    const {rows}=await db.query<PageInfo>(`select page_number as n,content_range as range,version_ids as "versionIds"
-      from public.ticket_export_pages where export_id=$1 order by page_number`,[id]);
-    return {...info,pages:rows.map(p=>({...p,url:'/api/v1/exports/'+id+'/pages/'+p.n}))};
+    const result=await read(db,info);
+    if(result===expired) await clearPixels(db,id);
+    return result;
+  });
+  // Commit pixel removal before returning the expiry status to the caller.
+  if(result===expired) throw new WorkError(410,'EXPORT_EXPIRED');
+  return result;
+}
+
+export async function readExport(actor:string,id:string) {
+  if(!validId(id)) return null;
+  return readStoredExport(actor,id,async(db,info)=>{
+    const {rows}=await db.query<PageInfo & {expired:boolean;available:boolean}>(`select page_number as n,content_range as range,
+      p.version_ids as "versionIds",x.pixels_expires_at<=statement_timestamp() as expired,p.png is not null as available
+      from public.ticket_export_pages p join public.ticket_exports x on x.id=p.export_id where p.export_id=$1 order by page_number`,[id]);
+    if(rows[0]?.expired) return expired;
+    if(!rows.length||rows.some(p=>!p.available)) return null;
+    return {...info,pages:rows.map(({n,range,versionIds})=>({n,range,versionIds,url:'/api/v1/exports/'+id+'/pages/'+n}))};
   });
 }
 export async function readExportPage(actor:string,id:string,n:number,head=false) {
   if(!validId(id)||!Number.isInteger(n)||n<1||n>4) return null;
-  return inTransaction(async db=>{
-    if(!await authorizedExport(db,actor,id)) return null;
-    const {rows:[page]}=await db.query<{size:number;png?:Buffer}>(`select octet_length(png) as size ${head?'':',png'}
-      from public.ticket_export_pages where export_id=$1 and page_number=$2`,[id,n]);
-    return page??null;
+  return readStoredExport(actor,id,async db=>{
+    const {rows:[page]}=await db.query<{expired:boolean;size:number|null;png?:Buffer}>(`select x.pixels_expires_at<=statement_timestamp() as expired,
+      case when x.pixels_expires_at>statement_timestamp() then octet_length(p.png) end as size
+      ${head?'':',case when x.pixels_expires_at>statement_timestamp() then p.png end as png'}
+      from public.ticket_export_pages p join public.ticket_exports x on x.id=p.export_id where p.export_id=$1 and p.page_number=$2`,[id,n]);
+    if(page?.expired) return expired;
+    return page?.size?{size:page.size,png:page.png}:null;
   });
 }

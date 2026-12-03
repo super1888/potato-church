@@ -28,7 +28,7 @@ export function GET(request:Request,{params}:{params:Promise<{id:string}>}) {
     if (request.method==='HEAD') return new Response(null,{headers});
     const png=await renderOg(locale,kind,sourceUrl(locale,id==='home'?undefined:id));
     if (png.length>500000) throw new WorkError(503,'SERVICE_UNAVAILABLE');
-    await visibleKind(id);
+    if(await visibleKind(id)!==kind) throw new WorkError(404,'NOT_FOUND');
     return new Response(new Uint8Array(png),{headers});
   });
 }

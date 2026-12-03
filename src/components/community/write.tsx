@@ -37,14 +37,23 @@ export function useCommunityWrite(locale:Locale, actor:string) {
           return;
         }
         if(result.error?.code==='EXPORT_ENVELOPE') {
-          const {block,label,reason}=result.error.fields??{};
+          const {block,label,reason,canExcerpt}=result.error.fields??{};
           const at=typeof label==='string'?label:Number.isInteger(block)?(en?'Passage ':'片段 ')+block:'';
           const detail=reason==='MISSING_GLYPH'?(en?'The print font is missing a character':'制卡字库缺少所需字形'):
             reason==='BLOCK_TOO_TALL'?(en?'A complete passage is too long for one page':'一个完整片段放不进单张票根'):
               (en?'The selection exceeds four pages':'所选内容超出四张票根的范围');
-          setMessage(detail+(at?(en?' ('+at+')':'（'+at+'）'):'')+(en?
-            '. Mark an excerpt and choose fewer complete passages, or share the source page.':
-            '。可勾选「节选」并减少完整片段，或分享来源页。'));
+          const guidance=canExcerpt?(en?'Mark an excerpt and choose fewer complete passages, or share the source page.':
+            '可勾选「节选」并减少完整片段，或分享来源页。'):(en?'See the source page.':'请查看来源页。');
+          setMessage(detail+(at?(en?' ('+at+')':'（'+at+'）'):'')+(en?'. ':'。')+guidance);
+          return;
+        }
+        if(result.error?.code==='EXPORT_DAILY_LIMIT') {
+          const reset=new Date(result.error.resetAt).toLocaleString(en?'en':'zh-CN');
+          setMessage(en?`Daily export limit reached. Try again after ${reset}.`:`今日导出次数已用完，请于 ${reset} 后重试。`);
+          return;
+        }
+        if(result.error?.code==='EXPORT_EXPIRED') {
+          setMessage(en?'These ticket images have expired. Generate a new preview.':'票根图片已过期，请重新生成预览。');
           return;
         }
         if(result.error?.code==='RELATED_SENTENCES_REQUIRED') {

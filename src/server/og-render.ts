@@ -10,7 +10,21 @@ const titles = {
   en:{home:'The Potato Atlas',single:'Single work',duo:'Duo exchange',shrine:'Potato shrine'},
 };
 
-export async function renderOg(locale:Locale,kind:Category,sourceUrl:string) {
+const rendered=new Map<string,Promise<Buffer>>();
+const maxCachedImages=32;
+
+export function renderOg(locale:Locale,kind:Category,sourceUrl:string) {
+  const key=JSON.stringify([locale,kind,sourceUrl]);
+  const cached=rendered.get(key);
+  if(cached) return cached;
+  const image=drawOg(locale,kind,sourceUrl);
+  rendered.set(key,image);
+  if(rendered.size>maxCachedImages) rendered.delete(rendered.keys().next().value!);
+  void image.catch(()=>{if(rendered.get(key)===image) rendered.delete(key);});
+  return image;
+}
+
+async function drawOg(locale:Locale,kind:Category,sourceUrl:string) {
   const plate = new PrintPlate(1200,630);
   const {paper,print,ink,brass} = palette;
   plate.art('<rect width="1200" height="630" fill="'+paper+'"/><rect x="29" y="26" width="1142" height="578" fill="none" stroke="'+brass+'"/><path d="M55 105H1145M55 478H1145" stroke="'+brass+'"/>');

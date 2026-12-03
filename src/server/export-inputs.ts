@@ -116,11 +116,11 @@ async function loadGrants(db:PoolClient,objectId:string,required:RequiredGrant[]
   return rows.map(({state,...grant})=>grant);
 }
 
-function selectBlocks(groups:Block[][],sel:Selection):TicketBlock[] {
+function selectBlocks(groups:Block[][],sel:Selection):Block[] {
   const ids=new Set(sel.blockIds);
   const chosen=groups.map(group=>group.filter((b,i)=>!sel.blockIds||!b.partial||ids.delete(b.versionId+':'+i)));
   if(ids.size||chosen.some(group=>!group.length)) throw new WorkError(422,'INVALID_BLOCK_SELECTION');
-  return chosen.flat().map(({partial,...b})=>b);
+  return chosen.flat();
 }
 export async function exportHost(db:Reader,actor:string,workId:string,useObjectId:string) {
   const {rows:[host]}=await db.query<Host>(`select u.kind,u.revision,u.owner_id as owner,w.state,w.current_version_id as container
@@ -183,9 +183,12 @@ export async function exportInputs(db:PoolClient,actor:string,sel:Selection) {
   }
   if(groups.length!==ids.length) throw new WorkError(422,'INVALID_SENTENCES');
   const grants=await loadGrants(db,useObjectId,required);
-  const input:TicketInput={kind:host.kind,locale,sourceUrl:sourceUrl(locale,workId),excerpt:sel.excerpt,blocks:selectBlocks(groups,sel)};
+  const chosen=selectBlocks(groups,sel);
+  const input:TicketInput={kind:host.kind,locale,sourceUrl:sourceUrl(locale,workId),excerpt:sel.excerpt,
+    blocks:chosen.map(({partial,...b})=>b)};
+  const canExcerpt=chosen.map(b=>b.partial&&chosen.some(other=>other!==b&&other.versionId===b.versionId));
   // The hash also covers the exact attributed fact/source text and URL; neither
   // immutable user text nor a private question is duplicated into the manifest.
   const contentHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return {revision:host.revision,manifest:{grants,factSources,contentHash},input};
+  return {revision:host.revision,manifest:{grants,factSources,contentHash},input,canExcerpt};
 }

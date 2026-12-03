@@ -19,8 +19,10 @@ export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusio
   displayConsent: true;
 };
 
+type ErrorFields=Record<string,string|number|boolean>;
+
 export class WorkError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly fields?:Record<string,string|number>) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly fields?:ErrorFields) { super(code); }
 }
 export function isObject(input: unknown): input is Record<string, unknown> {
   return input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -136,7 +138,7 @@ type Action = { kind: 'publish'; body: Record<string, unknown> } | { kind: 'with
 export type Intent = {
   export_request?:import('./export-inputs').Selection;
   id: string; account_id: string; operation: string; digest: string;
-  envelope_fields?:Record<string,string|number>|null; lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; missing_fields?:string[]|null; execution_generation: number;
+  envelope_fields?:ErrorFields|null; lease_expired?:boolean; state: 'pending' | 'dispatching' | 'reconciling' | 'succeeded' | 'failed'; reset_at:Date|null; missing_fields?:string[]|null; execution_generation: number;
   http_status: number | null; error_code: string | null; result_work_id: string | null; result_ref: WorkOutcome['data'] | null;
 };
 export type WorkOutcome = {
@@ -145,7 +147,7 @@ export type WorkOutcome = {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
     mode?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
   };
-  fields?:Record<string,string|number>; code?: string; resetAt?:string; missingFields?:string[];
+  fields?:ErrorFields; code?: string; resetAt?:string; missingFields?:string[];
 };
 
 function receiptState(intent:Intent) {
@@ -173,8 +175,13 @@ export async function outcome(intent: Intent): Promise<WorkOutcome> {
   const ref = intent.result_ref;
   if (intent.operation==='export' && ref) {
     const {readExport}=await import('./exports');
-    const ticket=await readExport(intent.account_id,ref.id);
-    return ticket ? {status:201,operationId,data:ticket} : {status:410,operationId,code:'WORK_WITHDRAWN'};
+    try {
+      const ticket=await readExport(intent.account_id,ref.id);
+      return ticket ? {status:201,operationId,data:ticket} : {status:410,operationId,code:'WORK_WITHDRAWN'};
+    } catch(error) {
+      if(error instanceof WorkError&&error.code==='EXPORT_EXPIRED') return {status:410,operationId,code:error.code};
+      throw error;
+    }
   }
   if (intent.operation==='ai_request' && ref?.useObjectId) {
     const data=ref.mode && ref.mode!=='duo_inscription'
@@ -284,18 +291,32 @@ export async function mutateWork(account: string, key: string | null, action: Ac
 
 type IntentEffect = {status:200|201; workId?:string; ref?: {id:string; [field:string]:unknown}};
 
-export async function claimIntent(account:string,key:string|null,operation:string,digest:string,exportRequest?:Intent['export_request']):Promise<{claim:Intent}|{receipt:Intent}> {
+export function requireIntentKey(key:string|null): asserts key is string {
   if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
+}
+
+export async function intentByKey(db:Pick<PoolClient,'query'>,account:string,operation:string,key:string,digest:string) {
+  const {rows:[previous]}=await db.query<Intent>(`select *,lease_until<=clock_timestamp() as lease_expired
+    from public.operation_intents where account_id=$1 and operation=$2 and intent_key=$3`,[account,operation,key]);
+  if(previous&&previous.digest!==digest) throw new WorkError(409,'INTENT_MISMATCH');
+  return previous;
+}
+
+export async function lockExportQuota(db:PoolClient,account:string) {
+  await db.query("select pg_advisory_xact_lock(hashtextextended('ticket-export:' || $1::uuid::text, 0))",[account]);
+}
+
+export async function claimIntent(account:string,key:string|null,operation:string,digest:string):Promise<{claim:Intent}|{receipt:Intent}> {
+  requireIntentKey(key);
   const identity = [account, operation, key];
   const inserted = await pool().query<Intent>(`
-    insert into public.operation_intents(account_id,operation,intent_key,digest${exportRequest?',export_request':''})
-    values ($1,$2,$3,$4${exportRequest?',$5':''})
-    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity, digest,...(exportRequest?[exportRequest]:[])]);
+    insert into public.operation_intents(account_id,operation,intent_key,digest)
+    values ($1,$2,$3,$4)
+    on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity,digest]);
   let claim = inserted.rows[0];
   if (!claim) {
-    const previous = (await pool().query<Intent>(`select *,lease_until<=clock_timestamp() as lease_expired from public.operation_intents
-      where account_id=$1 and operation=$2 and intent_key=$3`, identity)).rows[0];
-    if (previous.digest !== digest) throw new WorkError(409, 'INTENT_MISMATCH');
+    const previous=await intentByKey(pool(),account,operation,key,digest);
+    if(!previous) throw new WorkError(404,'NOT_FOUND');
     if (previous.state !== 'pending') return {receipt:previous};
     const takeover = await pool().query<Intent>(`with idle as (
       select id from public.operation_intents where id=$1 and state='pending' and lease_until<=clock_timestamp()
@@ -323,9 +344,15 @@ export async function completeIntent(claim:Intent,apply:(client:PoolClient)=>Pro
   let completed: Intent;
   try {
     await client.query('begin');
+    // Release of an expired export slot and completion of that claim serialize
+    // on the account, even when the new request uses a different intent key.
+    if(claim.operation==='export') await lockExportQuota(client,claim.account_id);
     // A replacement generation cannot pass this lock while business effects are still committing.
-    const locked = (await client.query<Intent>('select * from public.operation_intents where id=$1 for update', [claim.id])).rows[0];
-    if (locked.state !== 'pending' || locked.execution_generation !== claim.execution_generation) {
+    const locked = (await client.query<Intent>(`select *,lease_until<=clock_timestamp() as lease_expired
+      from public.operation_intents where id=$1 for update`, [claim.id])).rows[0];
+    if(!locked) throw new WorkError(404,'NOT_FOUND');
+    if (locked.state !== 'pending' || locked.execution_generation !== claim.execution_generation ||
+      (claim.operation==='export'&&locked.lease_expired)) {
       await client.query('rollback');
       return outcome(locked);
     }

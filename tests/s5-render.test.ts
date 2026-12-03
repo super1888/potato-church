@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import jsQR from 'jsqr';
 import {renderOg} from '../src/server/og-render';
-import {measure,wrap} from '../src/server/museum-print';
-import {coverTitle,ExportEnvelopeError,paginateTickets,renderTickets} from '../src/server/ticket-render';
+import {measure,wrap,wrapWithOffsets} from '../src/server/museum-print';
+import {coverTitle,ExportEnvelopeError,paginateTickets,renderTickets,type TicketInput} from '../src/server/ticket-render';
 import {short,duo,recipe,sourceUrl} from './fixtures/s5-plates';
 
 async function inspectTicket(png:Buffer,source=sourceUrl) {
@@ -22,7 +22,9 @@ async function inspectTicket(png:Buffer,source=sourceUrl) {
 test('neutral Chinese and English collection plates stay within the actual crawler image envelope',async()=>{
   for(const locale of ['zh','en'] as const) for(const kind of ['home','single','duo','shrine'] as const) {
     const url = kind==='home'?'https://museum.example/'+locale:sourceUrl.replace('/zh/','/'+locale+'/');
-    const png=await renderOg(locale,kind,url);
+    const rendering=renderOg(locale,kind,url);
+    assert.equal(renderOg(locale,kind,url),rendering);
+    const png=await rendering;
     const {width,height,format}=await sharp(png).metadata();
     assert.deepEqual([width,height,format],[1200,630,'png']); assert.ok(png.length<=500_000);
   }
@@ -81,7 +83,7 @@ test('one complete step past the boundary starts a second card; twelve measured 
   await inspectTicket(selected[0].png);
 });
 
-test('oversized steps continue only at a sentence boundary, with original labels, attributions and set-wide AI marks',()=>{
+test('oversized steps use sentence boundaries where possible and still enforce the four-page limit',()=>{
   const sample = recipe(1);
   const sentence='先把锅边的土豆压匀，然后保留原有的纹理。';
   const text=sentence.repeat(40);
@@ -94,7 +96,58 @@ test('oversized steps continue only at a sentence boundary, with original labels
   assert.ok(parts.slice(1).every(p=>p.label.endsWith('（续）')));
   assert.ok(pages.every(p=>p.footer.join('').includes('本组含 AI 生成内容')));
   assert.throws(()=>paginateTickets({...sample,blocks:[{...sample.blocks[1],text:'土'.repeat(2000)}]}),
-    e=>e instanceof ExportEnvelopeError && e.details.reason==='BLOCK_TOO_TALL');
+    e=>e instanceof ExportEnvelopeError && e.details.reason==='PAGE_LIMIT');
+});
+
+test('a 400- or 800-character Chinese reply and a 1000-character English reply continue with exact text and a QR on every page',async()=>{
+  const examples=[
+    {locale:'zh',text:'土豆'.repeat(199)+'熟。',length:400,pages:2,oneSentence:true},
+    {locale:'zh',text:'土豆片都需先洗干净。'.repeat(80),length:800,pages:3,oneSentence:false},
+    {locale:'en',text:'We peel the potatoes for lunch. '.repeat(32).slice(0,1000),length:1000,pages:2,oneSentence:false},
+  ] as const;
+  for(const {locale,text,length,pages,oneSentence} of examples) {
+    const block={...duo.blocks[1],label:locale==='zh'?'接话':'Reply',text};
+    const input:TicketInput={...duo,locale,sourceUrl:sourceUrl.replace('/zh/','/'+locale+'/'),blocks:[block]};
+    assert.equal(text.length,length);
+    const layout=paginateTickets(input);
+    assert.equal(layout.length,pages);
+    const parts=layout.flatMap(p=>p.parts);
+    assert.equal(parts.map(p=>p.text).join(''),text);
+    assert.ok(parts.every(p=>p.meta.join('').includes(block.credit)&&p.block.stampCode===block.stampCode));
+    assert.ok(parts.slice(1).every(p=>p.label.endsWith(locale==='zh'?'（续）':' (cont.)')));
+    if(oneSentence) assert.equal(parts.flatMap(p=>p.body).join(''),text);
+    else assert.ok(parts.slice(0,-1).every(p=>/[。.]\s*$/.test(p.text)));
+    for(const page of await renderTickets(input)) await inspectTicket(page.png,input.sourceUrl);
+  }
+});
+
+test('one long Chinese reply fits exactly four plates and the next character requires a fifth',async()=>{
+  // Fifteen lines of twenty-five full-width characters on each plate.
+  const text=('土'.repeat(24)+'。').repeat(60);
+  const block={...short.blocks[0],kind:undefined,label:'接话',text};
+  const input={...duo,blocks:[block]};
+  const pages=paginateTickets(input);
+  assert.deepEqual(pages.map(p=>p.parts[0].text.length),[375,375,375,375]);
+  assert.equal(pages.flatMap(p=>p.parts.map(part=>part.text)).join(''),text);
+  for(const page of await renderTickets(input)) await inspectTicket(page.png);
+  await assert.rejects(renderTickets({...input,blocks:[{...block,text:text+'土'}]}),
+    e=>e instanceof ExportEnvelopeError && e.status===422 && e.code==='EXPORT_ENVELOPE' && e.details.reason==='PAGE_LIMIT');
+});
+
+test('every continuation of a long shrine answer repeats the local AI mark, byline, stamp and group AI notice',async()=>{
+  const text='把土豆刷净，削皮后下锅。'.repeat(68);
+  const answer={...duo.blocks[2],label:'回答',text,stampCode:'ai_recipe'};
+  const input:TicketInput={...short,kind:'shrine',blocks:[short.blocks[0],answer]};
+  const layout=paginateTickets(input);
+  assert.ok(layout.length>=3);
+  assert.equal(layout.flatMap(p=>p.parts.filter(part=>part.block===answer)).map(part=>part.text).join(''),text);
+  for(const [i,page] of layout.entries()) {
+    const meta=page.parts.find(p=>p.block===answer)?.meta.join('');
+    assert.match(meta??'',/AI 生成 \/ AI-generated.*土豆神.*AI 条件荐菜（待实做）/);
+    if(i>0) assert.match(meta??'',/回答（续）/);
+    assert.match(page.footer.join(''),/本组含 AI 生成内容/);
+  }
+  for(const page of await renderTickets(input)) await inspectTicket(page.png);
 });
 
 test('stamps, credits, mixed-script glyphs and very long words stay measurable and recoverable',()=>{
@@ -114,6 +167,10 @@ test('stamps, credits, mixed-script glyphs and very long words stay measurable a
   const wrapped=wrap(phrase,measure('把土豆切片',38),38);
   assert.equal(wrapped.join(''),phrase);
   assert.ok(wrapped.every(line=>!line.startsWith('。')));
+  const whitespace='土豆\t切片。\r\n\n洋芋\r清水';
+  const measured=wrapWithOffsets(whitespace,measure('把土豆切片',38),38);
+  assert.equal(measured.at(-1)?.end,whitespace.length);
+  assert.equal(measured.map(line=>line.text).join(''),whitespace.replaceAll('\t','    ').replace(/[\r\n]/g,''));
   // The display face contains only fixed legends. Other CJK uses the bundled body fallback.
   assert.ok(measure('蘸',38,'title')>0);
   const title={...sample.blocks[0],text:'川西双锅薯泥 / Chengdu two-pan potato mash'};

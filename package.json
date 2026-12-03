@@ -16,7 +16,8 @@
     "test:browser": "tsx scripts/local.ts browser",
     "typecheck": "tsc --noEmit",
     "db:seed": "tsx scripts/seed.ts",
-    "rights:inbox": "tsx scripts/rights-inbox.ts"
+    "rights:inbox": "tsx scripts/rights-inbox.ts",
+    "exports:cleanup": "tsx scripts/exports-cleanup.ts"
   },
   "dependencies": {
     "fontkit": "2.0.4",

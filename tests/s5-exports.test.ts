@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {after,before,test} from 'node:test';
 import {pool,requireLocalDatabase} from '../src/server/db';
-import {createExport,readExport,readExportPage} from '../src/server/exports';
+import {createExport,ExportQuotaError,readExport,readExportPage} from '../src/server/exports';
 import {getSingleExportOptions} from '../src/server/export-inputs';
 import {createDuo,setGrant} from '../src/server/grants';
 import {readInscriptionInputs,storeInscription} from '../src/server/ai-card';
@@ -18,11 +18,19 @@ before(async()=>{
   for(const id of [owner,partner,outsider]) await pool().query('insert into auth.users(id,email) values($1,$2)',[id,id+'@example.test']);
 });
 after(()=>pool().end());
-async function original() {
-  const a=(await mutateWork(owner,randomUUID(),{kind:'publish',body:{
+async function original(actor=owner) {
+  const a=(await mutateWork(actor,randomUUID(),{kind:'publish',body:{
     locale:'zh',subject:'午餐',reason:'都能煮熟',conclusion:'午餐是洋芋',credit:'山野甲',displayConsent:true,
   }})).data!;
   return {workId:a.id,useObjectId:a.useObjectId!,version:a.versionId!};
+}
+
+async function newExporter() {
+  const actor=randomUUID();
+  await pool().query('insert into auth.users(id,email) values($1,$2)',[actor,actor+'@example.test']);
+  const host=await original(actor);
+  await grant(actor,host.version,host.useObjectId,'export');
+  return {actor,req:await selection(host,[host.version])};
 }
 async function grant(actor:string,id:string,object:string,purpose:string,state='granted',revision?:number) {
   const pre:Record<string,string>=revision?{'if-match':String(revision)}:{'if-none-match':'*'};
@@ -86,11 +94,95 @@ test('single export binds host, locale, complete translation, base rights, actor
   assert.equal((await readExportPage(owner,id,1,true))?.png,undefined);
   await grant(owner,s.version,s.useObjectId,'display','withdrawn',1);
   assert.equal(await readExportPage(owner,id,1),null);
+  assert.equal((await pool().query('select png from public.ticket_export_pages where export_id=$1',[id])).rows[0].png,null);
   await grant(owner,s.version,s.useObjectId,'display','granted',2);
   assert.equal(await readExportPage(owner,id,1),null);
   assert.equal((await createExport(owner,key,request)).status,410);
   assert.equal((await getOperation(owner,ticket.operationId)).status,410);
   assert.equal((await createExport(owner,randomUUID(),await translated())).status,201);
+});
+
+test('only one of two concurrent claims can use the twentieth export, and replay stays free',async()=>{
+  const {actor,req}=await newExporter();
+  let pixels:Awaited<ReturnType<typeof renderTickets>>|undefined;
+  let renders=0;
+  const render:typeof renderTickets=async input=>{renders++;return pixels??=await renderTickets(input);};
+  for(let i=0;i<19;i++) assert.equal((await createExport(actor,randomUUID(),req,new Headers(),render)).status,201);
+
+  const keys=[randomUUID(),randomUUID()];
+  const attempts=await Promise.allSettled(keys.map(key=>createExport(actor,key,req,new Headers(),render)));
+  const succeeded=attempts.findIndex(result=>result.status==='fulfilled');
+  assert.notEqual(succeeded,-1);
+  const winner=attempts[succeeded],loser=attempts[1-succeeded];
+  assert.ok(winner.status==='fulfilled'&&winner.value.status===201);
+  assert.ok(loser.status==='rejected'&&loser.reason instanceof ExportQuotaError);
+  const tomorrow=new Date();
+  tomorrow.setUTCHours(24,0,0,0);
+  assert.equal(loser.reason.resetAt.toISOString(),tomorrow.toISOString());
+  await assert.rejects(createExport(actor,randomUUID(),req,new Headers(),render),{status:429,code:'EXPORT_DAILY_LIMIT'});
+  assert.equal((await createExport(actor,keys[succeeded],req,new Headers(),render)).operationId,winner.value.operationId);
+  await assert.rejects(createExport(actor,keys[succeeded],{...req,excerpt:true},new Headers(),render),{status:409});
+  assert.equal(renders,20);
+  const {rows}=await pool().query(`select state,count(*)::integer as count from public.operation_intents
+    where operation='export' and account_id=$1 group by state`,[actor]);
+  assert.deepEqual(rows,[{state:'succeeded',count:20}]);
+});
+
+test('a configurable quota counts a live lease, then bars its expired holder from committing against a reused slot',async t=>{
+  const previous=process.env.POTATO_EXPORT_DAILY_LIMIT;
+  process.env.POTATO_EXPORT_DAILY_LIMIT='1';
+  t.after(()=>{if(previous===undefined) delete process.env.POTATO_EXPORT_DAILY_LIMIT; else process.env.POTATO_EXPORT_DAILY_LIMIT=previous;});
+  const {actor,req}=await newExporter(),key=randomUUID();
+  const started=Promise.withResolvers<void>(),resume=Promise.withResolvers<void>();
+  const first=createExport(actor,key,req,new Headers(),async input=>{
+    started.resolve();
+    await resume.promise;
+    return renderTickets(input);
+  });
+  await Promise.race([started.promise,first.then(()=>{throw new Error('Did not enter renderer');})]);
+  try {
+    const pending=await createExport(actor,key,req);
+    assert.equal(pending.status,202);
+    const {rows:[row]}=await pool().query(`select extract(epoch from lease_until-clock_timestamp())::int as remaining
+      from public.operation_intents where id=$1`,[pending.operationId]);
+    assert.ok(row.remaining>25&&row.remaining<=30);
+    await assert.rejects(createExport(actor,randomUUID(),req),{status:429});
+    await pool().query("update public.operation_intents set lease_until=clock_timestamp()-interval '1 second' where id=$1",[pending.operationId]);
+    assert.equal((await createExport(actor,randomUUID(),req)).status,201);
+  } finally {resume.resolve();}
+  assert.equal((await first).status,202);
+  assert.equal((await pool().query('select 1 from public.ticket_exports where account_id=$1',[actor])).rowCount,1);
+});
+
+test('expiry removes PNGs on a page read, receipt replay and maintenance run while preserving the manifests',async t=>{
+  const {actor,req}=await newExporter();
+  const previous=process.env.POTATO_EXPORT_RETENTION_DAYS;
+  process.env.POTATO_EXPORT_RETENTION_DAYS='2';
+  t.after(()=>{if(previous===undefined) delete process.env.POTATO_EXPORT_RETENTION_DAYS; else process.env.POTATO_EXPORT_RETENTION_DAYS=previous;});
+  const storedPages=(id:string)=>pool().query(`select content_range,version_ids,png is not null as available
+    from public.ticket_export_pages where export_id=$1`,[id]).then(result=>result.rows);
+  for(const path of ['page','receipt','maintenance'] as const) {
+    const key=randomUUID(),receipt=await createExport(actor,key,req);
+    assert.equal(receipt.status,201);
+    const id=receipt.operationId;
+    const {rows:[row]}=await pool().query(`select extract(epoch from pixels_expires_at-clock_timestamp())::int as remaining
+      from public.ticket_exports where id=$1`,[id]);
+    assert.ok(row.remaining>172790&&row.remaining<=172800);
+    const old=await storedPages(id);
+    assert.ok(old.length===1&&old[0].available);
+    await pool().query("update public.ticket_exports set pixels_expires_at=clock_timestamp()-interval '1 second' where id=$1",[id]);
+    if(path==='page') await assert.rejects(readExportPage(actor,id,1),{status:410,code:'EXPORT_EXPIRED'});
+    if(path==='receipt') assert.equal((await createExport(actor,key,req)).code,'EXPORT_EXPIRED');
+    if(path==='maintenance') {
+      const cleaned=execFileSync(process.execPath,['--import','tsx','scripts/exports-cleanup.ts'],{encoding:'utf8'});
+      assert.match(cleaned,/Purged PNGs: 1/);
+    }
+    assert.deepEqual(await storedPages(id),old.map(p=>({...p,available:false})));
+    await assert.rejects(readExportPage(actor,id,1,true),{status:410,code:'EXPORT_EXPIRED'});
+    assert.match((await getOperation(actor,id)).code??'',/^EXPORT_EXPIRED$/);
+    assert.equal((await createExport(actor,key,req)).status,410);
+    assert.equal(await readExportPage(outsider,id,1),null);
+  }
 });
 
 test('revocation while pixels are private discards all rendered pages and leaves a durable failed intent',async()=>{
@@ -213,6 +305,7 @@ test('dependent private shrine translations must print the consenting question t
         await pool().query('grant update(revision) on public.works to '+role);
         await pool().query('grant select,insert,update on public.operation_intents to '+role);
         await pool().query('grant select,insert on public.ticket_exports,public.ticket_export_pages to '+role);
+        await pool().query('grant update(png) on public.ticket_export_pages to '+role);
         await pool().query('grant execute on function public.lock_ticket_fact_sources(uuid,uuid[]) to '+role);
         const program=`(async()=>{
           const assert=require('node:assert/strict'),{pool}=require('./src/server/db.ts');
@@ -231,8 +324,11 @@ test('dependent private shrine translations must print the consenting question t
       } finally {
         await pool().query('drop owned by '+role);await pool().query('drop role '+role);
       }
-      await pool().query('update public.authoritative_sources set active=false where id=$1',[sourceId]);
+      // The revised fact is still public, but its previously authorized pixels are stale.
+      await pool().query("update public.authoritative_sources set title='Updated field notes' where id=$1",[sourceId]);
       assert.equal(await readExportPage(owner,ticket.data!.id,1),null);
+      assert.equal((await pool().query('select png from public.ticket_export_pages where export_id=$1',[ticket.data!.id])).rows[0].png,null);
+      await pool().query('update public.authoritative_sources set active=false where id=$1',[sourceId]);
       await pool().query('update public.authoritative_sources set active=true where id=$1',[sourceId]);
       assert.equal((await getOperation(owner,ticket.operationId)).status,410);
       assert.equal((await createExport(owner,randomUUID(),await selection(target,ids))).status,201);
@@ -256,6 +352,7 @@ test('authorized recipes use full-size pages, report overflow on replay, and acc
   assert.equal(failed.status,422);assert.equal(failed.code,'EXPORT_ENVELOPE');
   assert.equal(failed.fields?.maxPages,4);
   assert.equal(failed.fields?.reason,'PAGE_LIMIT');
+  assert.equal(failed.fields?.canExcerpt,true);
   assert.deepEqual((await createExport(owner,key,req)).fields,failed.fields);
   assert.equal(await readExport(owner,failed.operationId),null);
   const options=await getSingleExportOptions(over.workId,owner,'zh');

@@ -221,7 +221,7 @@ test('Two cards signed by the same two authors retain separate QR sources and cu
     expect((await replay.json()).data.id).toBe(other.url.split('/')[4]);
     expect((await request.get(a.source)).status()).toBe(200);
     await query("update public.works set state='moderated',revision=revision+1 where id=$1",[a.host.cardWorkId]);
-    for(const path of [a.source,'/api/v1/og/'+a.host.cardWorkId]) await denied(await request.get(path),[404]);
+    for(const path of [a.source,'/api/v1/works/'+a.host.cardWorkId,'/api/v1/og/'+a.host.cardWorkId]) await denied(await request.get(path),[404]);
     await grant(page.request,root.versionId,root.useObjectId,'display',true);
     for(const path of ['/api/v1/og/'+root.id,'/en/works/'+root.id,'/api/v1/works/'+root.id]) await denied(await request.get(path),[404]);
     await gone(page.request,other.url,other.status,other.body,other.key);
@@ -232,8 +232,128 @@ test('Two cards signed by the same two authors retain separate QR sources and cu
     expect(html).not.toContain(root.conclusion);
     expect((await request.get('/en/works/'+reply.id)).status()).toBe(200);
     await success(write(page.request,'/works/'+root.id+'/withdrawals',{},'POST',{'If-Match':'"'+root.revision+'"'}));
-    await denied(await request.get('/zh/works/'+root.id),[404]);
+    expect((await request.get('/zh/works/'+root.id)).status()).toBe(200);
   } finally {await peer.close();}
+});
+
+test('A third reader can open a withdrawn single work and read an independent reply while its old OG and ticket return 404',async({page,browser})=>{
+  const peer=await browser.newContext({baseURL:origin});
+  const reader=await browser.newContext({baseURL:origin});
+  try {
+    const [b,c]=await Promise.all([peer.newPage(),reader.newPage()]);
+    await Promise.all([signIn(page),signIn(b),signIn(c)]);
+    const root=await publishSingle(page.request);
+    const replyText='锅盖上积的水也能独立作证。',replyByline='记录人乙';
+    await success(write(b.request,'/works/'+root.id+'/replies',{sourceVersionId:root.versionId,
+      locale:'zh',credit:replyByline,text:replyText,reason:'这是另一条独立观察。',displayConsent:true}));
+    const translation=['A moon on the stove','The rim is full of craters','A moon made of steam','English museum byline'];
+    const {rows:[translated]}=await query('select public.create_s1_translation($1,$2,$3,$4,$5,$6,$7) as id',
+      [root.id,root.ownerId,'en',...translation]);
+
+    const url='/zh/works/'+root.id,api='/api/v1/works/'+root.id;
+    const originals=[root.subject,root.reason,root.conclusion,root.credit,...translation];
+    const {og}=await checkSocial(c,url,originals);
+    await c.goto('/en/works/'+root.id);
+    await expect(c.locator('main')).toContainText(translation[2]);
+    const current=await success(page.request.get(api));
+    await grant(page.request,root.versionId,root.useObjectId,'export');
+    const generated=await success(write(page.request,'/exports',await exportBody(root.id,root.useObjectId,[root.versionId])));
+    const download=generated.pages[0].url;
+    await ticket(await page.request.get(download),origin+url);
+
+    const withdrawal=await success(write(page.request,'/works/'+root.id+'/withdrawals',{},'POST',{'If-Match':'"'+current.revision+'"'}));
+    const source=await c.goto(url);
+    expect(source?.status()).toBe(200);
+    await expect(c.getByRole('heading',{name:'来源已撤回'})).toBeVisible();
+    for(const text of [replyText,replyByline]) await expect(c.locator('main')).toContainText(text);
+    const html=await source!.text();
+    for(const text of originals) expect(html).not.toContain(text);
+    await expect(c.locator('meta[property^="og:"],meta[name^="twitter:"]')).toHaveCount(0);
+    const stub=await c.request.get(api+'?locale=en');
+    expect(stub.status()).toBe(200);
+    expect((await stub.json()).data).toEqual({id:root.id,state:'withdrawn',revision:withdrawal.revision,referencesPath:api+'/references'});
+    const archived=await success(c.request.get(api+'?version='+translated.id));
+    expect(archived).toMatchObject({state:'withdrawn',text:null,credit:null,reason:null,originalCredit:null});
+    await denied(await c.request.get(og),[404]);
+    await denied(await c.request.head(og),[404]);
+    await denied(await page.request.get(download),[404]);
+    expect((await query('select png from public.ticket_export_pages where export_id=$1',[generated.id])).rows[0].png).toBeNull();
+  } finally {await Promise.all([peer.close(),reader.close()]);}
+});
+
+async function ticketGenerator(page:Page,host:{id:string;versionId:string;useObjectId:string}) {
+  await grant(page.request,host.versionId,host.useObjectId,'export');
+  await page.goto('/zh/works/'+host.id);
+  const picker=page.getByRole('group',{name:'选择完整导出片段'});
+  await picker.getByRole('checkbox',{name:/^原文 · /}).check();
+  return async()=>{
+    const [response]=await Promise.all([page.waitForResponse(r=>r.url()===origin+'/api/v1/exports'&&r.request().method()==='POST'),
+      picker.getByRole('button',{name:'生成票根预览'}).click()]);
+    return response;
+  };
+}
+
+test('An overlong unselectable passage points to the source page after the four-page error',async({page})=>{
+  await signIn(page);
+  const host=await success(write(page.request,'/works',{locale:'zh',credit:'刻版人甲',subject:'灶上的月球',
+    reason:'锅边和月面都有凹坑',conclusion:'土'.repeat(2000),displayConsent:true}));
+  const generate=await ticketGenerator(page,host);
+  const failure=await generate();
+  expect(failure.status()).toBe(422);
+  expect((await failure.json()).error).toMatchObject({code:'EXPORT_ENVELOPE',fields:{reason:'PAGE_LIMIT',maxPages:4,canExcerpt:false}});
+  const message=page.getByRole('status').filter({hasText:'超出四张票根的范围'});
+  await expect(message).toContainText('请查看来源页');
+  await expect(message).not.toContainText('勾选「节选」');
+  await expect(page.getByRole('link',{name:'票根来源页'})).toHaveAttribute('href','/zh/works/'+host.id);
+});
+
+test('Expired download and receipt return 410 and the source page can generate a fresh ticket',async({page,request})=>{
+  await signIn(page);
+  const host=await publishSingle(page.request);
+  const generate=await ticketGenerator(page,host);
+  const created=await generate();
+  expect(created.status(),await created.text()).toBe(201);
+  const receipt=await created.json(),url=receipt.data.pages[0].url;
+  await expect.poll(()=>page.getByRole('img',{name:'票根预览 1/1'}).evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(1200);
+  const key=created.request().headers()['idempotency-key'],body=created.request().postDataJSON();
+  const {rows:[row]}=await query(`select extract(epoch from pixels_expires_at-clock_timestamp())::int as remaining
+    from public.ticket_exports where id=$1`,[receipt.data.id]);
+  expect(row.remaining).toBeGreaterThan(604790);
+  expect(row.remaining).toBeLessThanOrEqual(604800);
+  await query("update public.ticket_exports set pixels_expires_at=clock_timestamp()-interval '1 second' where id=$1",[receipt.data.id]);
+  const [download]=await Promise.all([page.waitForResponse(r=>r.url()===origin+url),page.getByRole('button',{name:'下载第 1 张'}).click()]);
+  expect(download.status()).toBe(410);
+  expect((await download.json()).error.code).toBe('EXPORT_EXPIRED');
+  await expect(page.getByRole('status').filter({hasText:'票根图片已过期，请重新生成预览。'})).toBeVisible();
+  await denied(await page.request.head(url),[410]);
+  await denied(await request.get(url),[404]);
+  for(const res of [await page.request.get(receipt.statusUrl),await write(page.request,'/exports',body,'POST',{},key)]) {
+    await denied(res,[410]);
+    expect((await res.json()).error.code).toBe('EXPORT_EXPIRED');
+  }
+  const fresh=await generate();
+  expect(fresh.status(),await fresh.text()).toBe(201);
+  const {data}=await fresh.json();
+  expect(data.id).not.toBe(receipt.data.id);
+  await ticket(await page.request.get(data.pages[0].url),origin+'/zh/works/'+host.id);
+});
+
+test('The twenty-first export returns 429 and displays the next reset in the export panel',async({page})=>{
+  await signIn(page);
+  const host=await publishSingle(page.request);
+  const generate=await ticketGenerator(page,host);
+  const body=await exportBody(host.id,host.useObjectId,[host.versionId]);
+  for(let i=0;i<20;i++) {
+    const receipt=await write(page.request,'/exports',body);
+    expect(receipt.status(),await receipt.text()).toBe(201);
+  }
+  const refused=await generate();
+  expect(refused.status()).toBe(429);
+  const {error}=await refused.json();
+  expect(error.code).toBe('EXPORT_DAILY_LIMIT');
+  expect(error.resetAt).toMatch(/T00:00:00\.000Z$/);
+  expect(refused.headers()['retry-after']).toBe(new Date(error.resetAt).toUTCString());
+  await expect(page.getByRole('status').filter({hasText:/今日导出次数已用完，请于 .+ 后重试。/})).toBeVisible();
 });
 
 test('An independent shrine recipe exports privately, publishes at its printed URL, then loses download and display separately',async({page,request},info)=>{
@@ -285,5 +405,5 @@ test('An independent shrine recipe exports privately, publishes at its printed U
   expect((await request.get(source)).status()).toBe(200);
   expect((await request.get(og)).status()).toBe(200);
   await grant(page.request,answer.versionId,obj,'display',true);
-  for(const path of [source,og]) await denied(await request.get(path),[404]);
+  for(const path of [source,og,'/api/v1/works/'+shrine.workId]) await denied(await request.get(path),[404]);
 });
