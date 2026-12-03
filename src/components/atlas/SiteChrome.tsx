@@ -40,5 +40,7 @@ export function SiteHeader({locale, path = ''}: ChromeProps) {
 export function SiteFooter({locale}: ChromeProps) {
   const t = atlasText(locale);
   return <footer className="museum-footer"><div><span>{t('museum')} <span aria-hidden="true">·</span> {t('footer')}</span>
+    <a href={'/' + locale + '/field-notes'}>{locale==='en'?'Submit a field note':'投稿地方风物'}</a>
+    <a href={'/' + locale + '/passport'}>{locale==='en'?'My passport':'我的豆籍'}</a>
     <a href={'/' + locale + '/rights'}>{t('rights')}</a></div></footer>;
 }

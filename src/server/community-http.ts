@@ -4,12 +4,16 @@ import {getCommunity} from './community-read';
 import {readRecipeOrigin,readReproductions} from './kitchen-read';
 import {publicRecord,withdrawnSingle} from './public-record';
 import {WorkError} from './works';
+import {reportContribution} from './contributions';
+import {readFactLinks} from './local-facts';
 
 export type WorkParams = {params:Promise<{id:string}>};
 export function communityWrite(request:Request,operation:CommunityOperation,context?:WorkParams) {
   return handle(async()=>{
     const actor=await writeActor(request);
     const body=await objectBody(request);
+    if(operation==='report'&&body.contributionId!==undefined)
+      return writeResponse(await reportContribution(actor,request.headers.get('idempotency-key'),body));
     const id=context?(await context.params).id:body.workId;
     if (typeof id!=='string') throw new WorkError(422,'INVALID_WORK');
     if (operation==='settings' || operation==='version') {
@@ -37,9 +41,11 @@ export function communityRead(request:Request,context:WorkParams) {
     const withdrawn=!record&&await withdrawnSingle(id);
     const reproductions=record||withdrawn?await readReproductions(id):[];
     const origin=record?.kind==='single'&&record.work.recipe?await readRecipeOrigin(id,record.work.versionId):null;
-    if(!data&&!reproductions.length&&!origin) throw new WorkError(404,'NOT_FOUND');
+    const facts=(record?.kind==='single'&&record.work.fact)||withdrawn?await readFactLinks(id):[];
+    if(!data&&!reproductions.length&&!origin&&!facts.length) throw new WorkError(404,'NOT_FOUND');
     const revision=data?.revision??(withdrawn?withdrawn.revision:record?.kind==='single'?record.work.revision:undefined);
-    return json({data:{...data,...(reproductions.length?{reproductions}:{}),...(origin?{recipeOrigin:origin}:{})}},200,
+    return json({data:{...data,...(reproductions.length?{reproductions}:{}),...(origin?{recipeOrigin:origin}:{}),
+      ...(facts.length?{factReferences:facts}:{})}},200,
       revision===undefined?{}:{ETag:'"'+revision+'"'});
   });
 }

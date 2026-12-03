@@ -1,6 +1,7 @@
 import {getDuoByWork} from './grant-reads';
 import {getCommunity} from './community-read';
 import {hasKitchenReproductions} from './kitchen-read';
+import {readFactLinks} from './local-facts';
 import {getShrineByWork} from './shrine';
 import {pool, validId} from './db';
 import {getWork, type Locale} from './works';
@@ -38,5 +39,6 @@ export async function withdrawnSingle(id:string,options:Parameters<typeof getCom
   // S2's public reference projection supplies the tombstone only when a known edge remains.
   const thread=await getCommunity(id,options);
   if(thread?.sourceState==='withdrawn') return {...work,thread};
-  return await hasKitchenReproductions(id)?{...work,thread:null}:null;
+  if(await hasKitchenReproductions(id)) return {...work,thread:null};
+  return (await readFactLinks(id)).some(edge=>edge.direction==='addition'&&edge.workId)?{...work,thread:null}:null;
 }

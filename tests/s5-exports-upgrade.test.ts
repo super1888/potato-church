@@ -194,3 +194,63 @@ test('0020 upgrades in order without changing legacy wishes, votes, claims, read
       }
     }
   }));
+
+test('0022 upgrades without changing rank evidence, feature decisions or kitchen evidence and old reviews still resolve',()=>
+  withHistoricalDatabase('202612010022',async(db,apply)=>{
+    const [author,cook,editor,reviewer]=Array.from({length:4},()=>randomUUID());
+    for(const id of [author,cook,editor,reviewer]) {
+      await db.query('insert into auth.users(id,email) values($1,$2)',[id,id+'@test.invalid']);
+      await db.query('insert into public.accounts(id) values($1)',[id]);
+    }
+    await db.query('insert into public.editorial_reviewers(account_id) values($1)',[reviewer]);
+    const work=randomUUID(),recipe=randomUUID(),recipeVersion=randomUUID(),object=randomUUID();
+    const {rows:[created]}=await db.query("select public.create_s1_work($1,$2,'zh','升级样本','旧版理由','旧原话','旧作者') as version",[work,author]);
+    const propose=async(action:string)=>(await db.query(
+      'select public.decide_s1_editorial($1,$2,$3,$4,$5,$6) as id',[editor,action,randomUUID(),work,created.version,'0022 审核样本'])).rows[0].id;
+    const olderFeature=await propose('feature');
+    const resolve=async(id:string)=>(await db.query("select public.resolve_s2_editorial($1,$2,'approved') as state",[reviewer,id])).rows[0].state;
+    assert.equal(await resolve(olderFeature),'approved');
+    const pendingWork=await propose('rewrite');
+    await db.query('insert into public.works(id,owner_id) values($1,$2)',[recipe,cook]);
+    await db.query("insert into public.use_objects(id,host_work_id,owner_id,kind) values($1,$2,$3,'single')",[object,recipe,cook]);
+    await db.query(`insert into public.content_versions(id,work_id,seq,author_id,locale,stamp_code,credit,body)
+      values($1,$2,1,$3,'zh','personal_recipe','实做者',$4)`,[recipeVersion,recipe,cook,{
+      recipe:{name:'升级前实做',ingredients:['山芋 两枚'],ingredientAmounts:[{name:'山芋',amount:'两枚'}],
+        steps:['蒸软。'],servings:2,minutes:20,result:'已做成。'},
+    }]);
+    await db.query(`insert into public.reference_edges(from_version_id,to_version_id,kind,detail,author_id)
+      values($1,$2,'reproduction','0022 的原版复做边',$3)`,[recipeVersion,created.version,cook]);
+    const wish=randomUUID(),report=randomUUID();
+    await db.query(`insert into public.kitchen_wishes(id,source_work_id,source_version_id,dish,creator_id)
+      values($1,$2,$3,'升级前的题',$4)`,[wish,work,created.version,cook]);
+    await db.query(`insert into public.reports(id,work_id,reporter_id,reason,wish_id)
+      values($1,$2,$3,'升级前已请求复核',$4)`,[report,work,cook,wish]);
+    const {rows:[pendingWish]}=await db.query('select public.request_kitchen_wish_review($1,$2,$3,$4) as id',
+      [editor,randomUUID(),report,'按原入口复核意愿题']);
+    const snapshot=async()=>{
+      const rows=[];
+      for(const table of ['rank_evidence','editorial_decisions','editorial_cases','kitchen_reproduction_evidence','kitchen_wishes'])
+        rows.push((await db.query(`select to_jsonb(r) as row from public.${table} r order by 1`)).rows);
+      return rows;
+    };
+    const before=await snapshot();
+    await apply('202612010023');
+    await apply('202612010024');
+    assert.deepEqual(await snapshot(),before);
+    await db.query('select * from public.s7_backfill_batch(100)');
+    assert.deepEqual(await snapshot(),before);
+    assert.equal((await db.query('select points from public.contribution_standings where account_id=$1',[author])).rows[0].points,6);
+    assert.equal(await resolve(pendingWork),'approved');
+    assert.equal(await resolve(pendingWish.id),'approved');
+    assert.equal((await db.query('select state from public.kitchen_wishes where id=$1',[wish])).rows[0].state,'moderated');
+    assert.equal((await db.query('select operation from public.editorial_decisions where id=$1',[pendingWork])).rows[0].operation,'rewrite');
+    for(const role of ['anon','authenticated']) {
+      for(const table of ['contributions','representative_works','contribution_evidence','contribution_standings','contribution_reviews','local_fact_editions']) {
+        const {rows:[permission]}=await db.query("select has_table_privilege($1,$2,'select,insert,update,delete') as allowed",[role,'public.'+table]);
+        assert.equal(permission.allowed,false);
+      }
+      const {rows:[permission]}=await db.query(`select has_function_privilege($1,
+        'public.resolve_s2_editorial(uuid,uuid,text,text,uuid,boolean)','execute') as allowed`,[role]);
+      assert.equal(permission.allowed,false);
+    }
+  }));

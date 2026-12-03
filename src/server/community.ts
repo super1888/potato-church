@@ -6,6 +6,8 @@ import {runIntent} from './s2-intents';
 import {lockKitchenHosts,recipeSourceWork,requireVisibleWish,reviseRecipe} from './kitchen';
 import {appendSingleVersion} from './single-version';
 import {parseSubmission, validId, WorkError, type Locale} from './works';
+import {factSourceWork,submitLocalFact} from './local-facts';
+import {lockContributions,reportRankWork} from './contributions';
 
 type Body = Record<string,unknown>;
 export type Interaction = 'reply'|'comment'|'challenge'|'repost';
@@ -98,6 +100,8 @@ async function revise(db:PoolClient,target:Target,account:string,body:Body) {
   if (target.state!=='published') throw new WorkError(409,'STATE_CONFLICT');
   const {expectedRevision:_revision,...content}=body;
   if(target.stamp_code==='personal_recipe') return reviseRecipe(db,account,target.id,target.use_object_id,target.current_version_id,content);
+  if(target.stamp_code==='sourced_fact') return submitLocalFact(db,account,content,
+    {id:target.id,objectId:target.use_object_id,versionId:target.current_version_id});
   if (target.content_kind==='original') {
     const {locale,credit,subject,reason,conclusion}=parseSubmission(content);
     return appendSingleVersion(db,target.id,target.use_object_id,account,'original',locale,credit,{subject,reason,conclusion});
@@ -114,7 +118,8 @@ async function revise(db:PoolClient,target:Target,account:string,body:Body) {
 
 export function mutateCommunity(account:string,key:string|null,operation:CommunityOperation,id:string,body:Body) {
   return runIntent(account,key,operation,{workId:id,body},async db=>{
-    const secondary=operation==='version'?recipeSourceWork(body):null;
+    const secondary=operation==='version'?(recipeSourceWork(body)??factSourceWork(body)):null;
+    if(operation==='report'&&body.wishId===undefined) await lockContributions(db);
     if(secondary) await lockKitchenHosts(db,[id,secondary]);
     else await lockWork(db,id);
     if (operation==='report') {
@@ -137,8 +142,10 @@ export function mutateCommunity(account:string,key:string|null,operation:Communi
       const target=allowedTarget.rows[0];
       if (!target || target.kind==='shrine' && !await getShrineByWork(id,db)) throw new WorkError(404,'NOT_FOUND');
       allowed(body,['workId','reason']);
+      const why=textField(body,'reason',1500);
       const {rows}=await db.query<{id:string}>('insert into public.reports(work_id,reporter_id,reason) values($1,$2,$3) returning id',
-        [id,account,textField(body,'reason',1500)]);
+        [id,account,why]);
+      if(target.kind==='single') await reportRankWork(db,account,id,why);
       return {status:201,data:{id:rows[0].id,workId:id}};
     }
     const target=await singleTarget(db,id);

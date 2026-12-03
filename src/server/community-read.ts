@@ -4,6 +4,7 @@ import {pool} from './db';
 import type {Interaction} from './community';
 import {personalRecipe,type PersonalRecipe} from './recipe';
 import {validId,WorkError,type Locale} from './works';
+import type {LocalFact} from './local-facts';
 
 export type SentenceProjection = {
   workId:string; versionId:string; state:'available'|'withdrawn'; text:string|null; credit:string|null; locale:Locale|null;
@@ -54,6 +55,7 @@ function decodeCursor(token:string,workId:string,locale:string):Boundary {
 export type ArchivedSentence = SentenceProjection & {
   subject:string|null; reason:string|null; originalCredit:string|null; originalLocale:Locale|null; sourceVersionId:string|null;
   recipe?:PersonalRecipe;
+  fact?:LocalFact;
 };
 export async function getReferencedVersion(workId:string,versionId:string,db:Pick<PoolClient,'query'>=pool()):Promise<ArchivedSentence|null> {
   return (await getReferencedVersions(workId,[versionId],db))[0]??null;
@@ -62,10 +64,12 @@ export async function getReferencedVersions(workId:string,versionIds:string[],db
   if (!validId(workId) || !versionIds.length || !versionIds.every(validId)) return [];
   // Each exact version needs its own display history. A translation also depends on its original.
   // An existing withdrawn row is proof of a formerly granted use; a never-published version has no public tombstone.
-  const result=await db.query<ArchivedSentence & {recipeBody:unknown}>(`with candidate as (
+  const result=await db.query<ArchivedSentence & {recipeBody:unknown;factBody:LocalFact|null}>(`with candidate as (
     select v.id,v.work_id,v.source_version_id,v.body,v.credit,v.locale,v.stamp_code,
         orig.credit as original_credit,orig.locale as original_locale,
-        (w.state='published' and g.state='granted' and og.state='granted') as visible
+        (w.state='published' and g.state='granted' and og.state='granted' and (v.stamp_code<>'sourced_fact' or exists (
+          select 1 from public.sentence_grants current where current.use_object_id=u.id
+            and current.sentence_version_id=w.current_version_id and current.purpose='display' and current.state='granted'))) as visible
     from public.works w join public.use_objects u on u.host_work_id=w.id and u.kind='single'
     join public.content_versions v on v.work_id=w.id and v.id=any($2::uuid[])
     join public.content_versions orig on orig.work_id=w.id and orig.id=coalesce(v.source_version_id,v.id)
@@ -74,18 +78,20 @@ export async function getReferencedVersions(workId:string,versionIds:string[],db
     join public.sentence_grants og on og.use_object_id=u.id and og.sentence_version_id=orig.id and og.purpose='display'
     where w.id=$1 and w.published_at is not null and w.state in ('published','withdrawn','moderated')
       and v.author_kind='human' and orig.author_kind='human' and v.stamp_code=orig.stamp_code
-      and v.stamp_code in ('fiction','personal_recipe')
+      and (v.stamp_code in ('fiction','personal_recipe') or (v.stamp_code='sourced_fact' and exists (
+        select 1 from public.local_fact_editions f where f.version_id=v.id and f.approved_at is not null)))
   ) select work_id as "workId",id as "versionId",case when visible then 'available' else 'withdrawn' end as state,
-    case when visible then coalesce(body->>'text',body->>'conclusion',body#>>'{recipe,name}') end as text,
+    case when visible then coalesce(body->>'text',body->>'conclusion',body#>>'{recipe,name}',body#>>'{fact,title}') end as text,
     case when visible and stamp_code='personal_recipe' then body->'recipe' end as "recipeBody",
+    case when visible and stamp_code='sourced_fact' then body->'fact' end as "factBody",
     case when visible then credit end as credit,case when visible then locale end as locale,
     case when visible then body->>'subject' end as subject,case when visible then body->>'reason' end as reason,
     case when visible then source_version_id end as "sourceVersionId",
     case when visible then original_locale end as "originalLocale",case when visible then original_credit end as "originalCredit"
     from candidate`,[workId,versionIds]);
-  return result.rows.map(({recipeBody,...line})=>{
+  return result.rows.map(({recipeBody,factBody,...line})=>{
     const recipe=personalRecipe(recipeBody);
-    return recipe?{...line,recipe}:line;
+    return recipe?{...line,recipe}:factBody?{...line,fact:factBody}:line;
   });
 }
 

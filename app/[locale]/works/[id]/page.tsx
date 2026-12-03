@@ -23,6 +23,8 @@ import {Duo} from '@/src/components/community/Duo';
 import {References} from '@/src/components/community/References';
 import {ReportWork} from '@/src/components/community/ReportWork';
 import {WorkActions} from '@/src/components/community/WorkActions';
+import {FactContent,FactLinks} from '@/src/components/contributions/FactContent';
+import {readFactLinks} from '@/src/server/local-facts';
 import styles from '@/src/components/record.module.css';
 export const dynamic='force-dynamic';
 const readRecord=cache(publicRecord);
@@ -64,6 +66,7 @@ export default async function WorkPage({params,searchParams}:{
   let origin:Awaited<ReturnType<typeof readRecipeOrigin>>=null;
   let wish:Awaited<ReturnType<typeof readRecipeWish>>=null;
   let topics:{source:KitchenSource|null;wishes:KitchenWish[]}[]=[];
+  let factLinks:Awaited<ReturnType<typeof readFactLinks>>=[];
   let moreWishes=false;
   try {
     record=await readRecord(id,version||view==='original'?undefined:locale,actor);
@@ -77,9 +80,10 @@ export default async function WorkPage({params,searchParams}:{
     if(record?.kind==='shrine') shrine=version?selectShrineVersion(record.shrine,version):record.shrine;
     if(work&&work.ownerId===actor) {
       original=work.versionId===work.originalVersionId?work:await getWork(id);
-      if(!version) singleOptions=await getSingleExportOptions(id,actor,locale);
+      if(!version&&!work.fact) singleOptions=await getSingleExportOptions(id,actor,locale);
     }
-    if(work||shrine||withdrawn) {
+    if(work?.fact||withdrawn) factLinks=await readFactLinks(id,version);
+    if(work&&!work.fact||shrine||withdrawn) {
       const candidates=shrine?shrine.parts.filter(part=>part.isAi&&part.recipe).map(part=>part.versionId):
         work&&past?.state!=='withdrawn'?[version??work.originalVersionId]:[];
       const [sources,listed,reproductions]=await Promise.all([kitchenSources(pool(),id,candidates),
@@ -121,27 +125,33 @@ export default async function WorkPage({params,searchParams}:{
         <h1 lang={past.locale??undefined}>{past.state==='withdrawn'?(en?'Source withdrawn':'来源已撤回'):past.text}</h1>
         {past.recipe&&past.locale&&<><p className={styles.stamp}>{en?'Personal recipe / Family method':'个人实做／我家做法'}</p>
           <RecipeContent recipe={past.recipe} locale={locale} language={past.locale}/></>}
+        {past.fact&&<><p className={styles.stamp}>{en?'Sourced field note':'地方风物（附权威出处）'}</p>
+          <FactContent fact={past.fact} locale={locale}/></>}
         {past.subject&&<p lang={past.locale??undefined}>{past.subject}</p>}
         {past.reason&&<blockquote lang={past.locale??undefined}>{past.reason}</blockquote>}
         {past.originalCredit&&<p>{t('author')} · <span lang={past.originalLocale??undefined}>{past.originalCredit}</span></p>}
         {past.sourceVersionId&&past.credit&&<><p>{t('translator')} · <span lang={past.locale??undefined}>{past.credit}</span></p>
           <a href={'/'+locale+base+'?version='+past.sourceVersionId}>{t('viewOriginal')}</a></>}
         {work&&<a href={'/'+locale+base}>{en?'Read current version':'阅读当前版本'}</a>}</>:
-      work?<><p className={styles.stamp}>{work.recipe?(en?'Personal recipe / Family method':'个人实做／我家做法'):t('type')}</p><p>{translated?t('translation'):t('original')} · {work.locale==='zh'?'中文':'English'}</p>
+      work?<><p className={styles.stamp}>{work.fact?(en?'Sourced field note':'地方风物（附权威出处）'):
+        work.recipe?(en?'Personal recipe / Family method':'个人实做／我家做法'):t('type')}</p><p>{translated?t('translation'):t('original')} · {work.locale==='zh'?'中文':'English'}</p>
         <h1 lang={work.locale}>{work.recipe?.name??work.conclusion}</h1>{work.subject&&work.contentKind==='original'&&<p lang={work.locale}>{work.subject}</p>}
         {work.recipe&&<RecipeContent recipe={work.recipe} locale={locale} language={work.locale}/>}
+        {work.fact&&<FactContent fact={work.fact} locale={locale}/>}
         {work.reason&&<><h2>{work.contentKind==='original'?t('reason'):(en?'Relation or reason':'关系与理由')}</h2><blockquote lang={work.locale}>{work.reason}</blockquote></>}
         <p>{t('author')} · <span lang={work.originalLocale}>{work.originalCredit}</span></p>
         {translated&&<><p>{t('translator')} · <span lang={work.locale}>{work.credit}</span></p>
           <a href={'/'+locale+base+'?view=original'}>{t('viewOriginal')}</a></>}
         {view==='original'&&work.originalLocale!==locale&&<a href={'/'+locale+base}>{t('backToRecord')}</a>}
-        <div className={styles.actions}>{work.recipe?<>
+        <div className={styles.actions}>{work.fact?<>
+          {actor===work.ownerId&&<a href={'/'+locale+'/field-notes?edit='+id}>{en?'Revise field note':'修订地方风物'}</a>}
+        </>:work.recipe?<>
           <a href={'/'+locale+'/kitchen'}>{en?'Kitchen':'厨房'}</a>
           {actor===work.ownerId&&!version&&<a href={'/'+locale+'/kitchen?edit='+id}>{en?'Edit recipe':'修改实做'}</a>}
         </>:<><a href={'/'+locale+'?eye='+id}>{t('source')}</a><a href={'/'+locale+'/compose'}>{t('compose')}</a></>}</div>
         {work.recipe&&<Photos workId={id} versionId={work.versionId} photos={photos} locale={locale}
           actor={actor===work.ownerId&&!version?actor:null}/>}
-        {work.recipe&&actor&&!version&&<ReportWork workId={id} locale={locale} actor={actor}/>}
+        {(work.recipe||work.fact)&&actor&&!version&&<ReportWork workId={id} locale={locale} actor={actor}/>}
         {actor&&singleOptions&&<TicketExport workId={id} useObjectId={singleOptions.useObjectId} revision={singleOptions.revision}
           locale={locale} actor={actor} kind="single" isPublic photos={photos.filter(p=>p.exportable)} parts={singleOptions.parts.map(p=>({
             ...p,enabled:p.exportAllowed,granted:p.exportGranted,
@@ -156,6 +166,9 @@ export default async function WorkPage({params,searchParams}:{
     {history.length>0&&<details><summary>{en?'Previous recipe versions':'实做历史版本'}</summary><ul>
       {history.map(item=><li key={item.id}><a href={'/'+locale+base+'?version='+item.id}>{en?'Version ':'第 '}{item.seq}{en?'':' 版'}</a></li>)}
     </ul></details>}
+    {(past?.fact||!version&&work?.fact)&&<p><a href={'/'+locale+'/field-notes?source='+id+'&version='+(version??work?.originalVersionId)}>
+      {en?'Propose a sourced addition':'提交有源增补或更正'}</a></p>}
+    <FactLinks links={factLinks} locale={locale}/>
     <KitchenLinks locale={locale} actor={actor} workId={id} reproductions={related} origin={origin} wish={wish} topics={topics}/>
     {(page>1||moreWishes)&&<nav aria-label={en?'Interest challenge pages':'意愿题分页'} className={styles.actions}>
       {page>1&&<a href={wishPagePath(page-1)}>{en?'Previous challenges':'上一页意愿题'}</a>}

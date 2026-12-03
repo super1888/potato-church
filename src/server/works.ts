@@ -6,6 +6,7 @@ import { pool, validId } from './db';
 import { readInscriptionResult } from './ai-card';
 import { getShrineByWork, readShrineResult } from './shrine';
 import { getDuoByWork, getGrantResult } from './grant-reads';
+import type { LocalFact } from './local-facts';
 export { validId } from './db';
 
 export type Locale = 'zh' | 'en';
@@ -13,7 +14,7 @@ export type Work = {
   id: string; ownerId: string; revision: number; versionId: string; useObjectId: string;
   originalVersionId: string; originalLocale: Locale; originalCredit: string;
   locale: Locale; stampCode: string; isAi: boolean; contentKind: string;
-  subject: string; reason: string; conclusion: string; credit: string; recipe?:PersonalRecipe;
+  subject: string; reason: string; conclusion: string; credit: string; recipe?:PersonalRecipe; fact?:LocalFact;
 };
 export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusion' | 'credit'> & {
   displayConsent: true;
@@ -58,7 +59,7 @@ const publicWork = `
     orig.id as "originalVersionId", orig.locale as "originalLocale", orig.credit as "originalCredit",
     shown.id as "versionId", shown.locale, shown.stamp_code as "stampCode", shown.is_ai as "isAi", shown.content_kind as "contentKind",
     coalesce(shown.body->>'subject', shown.body->>'text') as subject, coalesce(shown.body->>'reason', '') as reason,
-    coalesce(shown.body->>'conclusion', shown.body->>'text', shown.body#>>'{recipe,name}') as conclusion, shown.credit
+    coalesce(shown.body->>'conclusion', shown.body->>'text', shown.body#>>'{recipe,name}',shown.body#>>'{fact,title}') as conclusion, shown.credit
   from public.works w
   join public.use_objects u on u.host_work_id = w.id and u.kind = 'single'
   join public.content_versions orig on orig.id = w.current_version_id
@@ -76,15 +77,20 @@ const publicWork = `
 
 export async function getWork(id: string, locale?: string): Promise<Work | null> {
   if (!validId(id)) return null;
-  const result = await pool().query<Work & {recipeBody:unknown}>(`
-    select p.*, case when p."stampCode"='personal_recipe' then v.body->'recipe' end as "recipeBody"
-    from (${publicWork} and w.id=$2 and orig.stamp_code in ('fiction','personal_recipe')) p
+  const result = await pool().query<Work & {recipeBody:unknown;factBody:LocalFact|null}>(`
+    select p.*, case when p."stampCode"='personal_recipe' then v.body->'recipe' end as "recipeBody",
+      case when p."stampCode"='sourced_fact' then v.body->'fact' end as "factBody"
+    from (${publicWork} and w.id=$2 and orig.stamp_code in ('fiction','personal_recipe','sourced_fact')) p
     join public.content_versions v on v.id=p."versionId"`, [locale ?? null, id]);
   if (!result.rows.length) return null;
-  const {recipeBody, ...work}=result.rows[0];
+  const {recipeBody,factBody,...work}=result.rows[0];
   if (work.stampCode==='personal_recipe') {
     const recipe=personalRecipe(recipeBody);
     return recipe?{...work,subject:work.subject??'',recipe}:null;
+  }
+  if(work.stampCode==='sourced_fact') {
+    const approval=await pool().query('select 1 from public.local_fact_editions where version_id=$1 and approved_at is not null',[work.versionId]);
+    return factBody&&approval.rowCount?{...work,subject:work.subject??'',fact:factBody}:null;
   }
   return work;
 }
@@ -172,6 +178,11 @@ export async function outcome(intent: Intent): Promise<WorkOutcome> {
     ...(intent.missing_fields ? {missingFields:intent.missing_fields} : {}),
     ...(intent.reset_at ? {resetAt:intent.reset_at.toISOString()} : {})};
   const ref = intent.result_ref;
+  if((intent.operation==='publish'||intent.operation==='version')&&ref?.stampCode==='sourced_fact') {
+    const {readFactSubmission}=await import('./local-facts');
+    const current=await readFactSubmission(intent.account_id,ref);
+    return current?{status:intent.http_status!,operationId,data:current}:{status:410,operationId,code:'WORK_WITHDRAWN'};
+  }
   if((intent.operation==='kitchen_vote'||intent.operation==='kitchen_claim')&&ref) {
     const {readKitchenReceipt}=await import('./kitchen');
     const current=await readKitchenReceipt(intent.account_id,intent.operation,ref);
@@ -228,6 +239,11 @@ export async function outcome(intent: Intent): Promise<WorkOutcome> {
     return { status: 200, operationId, data: { id, state: rows[0].state, revision: rows[0].revision } };
   }
   const data = await getWork(ref?.id ?? intent.result_work_id!);
+  if(intent.operation==='publish'&&intent.result_work_id&&(!data||data.fact)) {
+    const {readFirstFactSubmission}=await import('./local-facts');
+    const submission=await readFirstFactSubmission(intent.account_id,intent.result_work_id);
+    if(submission) return {status:201,operationId,data:submission};
+  }
   if (!data) return { status: 410, operationId, code: 'WORK_WITHDRAWN' };
   return { status: 201, operationId, data: { ...data, ...(authoredWork ? {workId:data.id} : {}), sharePath: '/' + data.originalLocale + '/works/' + data.id } };
 }
@@ -300,10 +316,14 @@ export async function mutateWork(account: string, key: string | null, action: Ac
   const digest = action.kind==='publish'&&action.body.kind==='personal_recipe'
     ? (await import('./s2-intents')).intentDigest('publish_recipe',action.body)
     : signature(JSON.stringify(action.kind==='withdraw'?['withdraw',action.id,action.revision]:publicationFingerprint(action.body)));
-  const result=await executeIntent(account, key, action.kind, digest, async client => ({
-    status: action.kind === 'publish' ? 201 : 200,
-    workId: await applyAction(client, account, action),
-  }));
+  const result=await executeIntent(account, key, action.kind, digest, async client => {
+    if(action.kind==='publish'&&action.body.kind==='sourced_fact') {
+      await client.query('insert into public.accounts(id) values ($1) on conflict (id) do nothing',[account]);
+      const {submitLocalFact}=await import('./local-facts');
+      return {status:201,workId:(await submitLocalFact(client,account,action.body)).id};
+    }
+    return {status:action.kind==='publish'?201:200,workId:await applyAction(client,account,action)};
+  });
   if(action.kind==='withdraw'&&recipe&&result.status===200) {
     const {deleteQueuedPhotos}=await import('./photos');
     await deleteQueuedPhotos({workId:action.id}).catch(()=>{console.error('Could not drain withdrawn recipe photos.');});

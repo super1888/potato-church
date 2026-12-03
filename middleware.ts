@@ -26,5 +26,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   runtime: 'nodejs',
   regions: ['sin1'],
-  matcher: ['/:locale(zh|en)/works/:id', '/:locale(zh|en)/duos/:id', '/:locale(zh|en)/shrine/:id?', '/:locale(zh|en)/rights', '/:locale(zh|en)/admin/ai-budget', '/:locale(zh|en)/compose', '/:locale(zh|en)/kitchen'],
+  matcher: ['/:locale(zh|en)/works/:id', '/:locale(zh|en)/duos/:id', '/:locale(zh|en)/shrine/:id?', '/:locale(zh|en)/rights', '/:locale(zh|en)/admin/ai-budget', '/:locale(zh|en)/compose', '/:locale(zh|en)/kitchen',
+    '/:locale(zh|en)/passport/:id?', '/:locale(zh|en)/field-notes', '/:locale(zh|en)/contribution-reviews'],
 };

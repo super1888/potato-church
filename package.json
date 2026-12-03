@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit",
     "db:seed": "tsx scripts/seed.ts",
     "rights:inbox": "tsx scripts/rights-inbox.ts",
-    "exports:cleanup": "tsx scripts/exports-cleanup.ts"
+    "exports:cleanup": "tsx scripts/exports-cleanup.ts",
+    "contributions:audit": "tsx scripts/contributions.ts audit",
+    "contributions:backfill": "tsx scripts/contributions.ts backfill"
   },
   "dependencies": {
     "fontkit": "2.0.4",

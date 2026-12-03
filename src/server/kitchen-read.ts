@@ -27,7 +27,7 @@ export async function kitchenSources(db:Reader,workId:string,versionIds:string[]
   }
   if(host.kind!=='single') return [];
   return (await getReferencedVersions(workId,versionIds,db)).flatMap(line=>
-    line.state==='available'&&line.text&&line.credit
+    line.state==='available'&&line.text&&line.credit&&!line.fact
       ? [{workId,versionId:line.versionId,title:line.text,credit:line.credit,isAi:false,
         revised:host.current!==(line.sourceVersionId??line.versionId),closed:host.closed}]:[]);
 }
