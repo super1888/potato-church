@@ -125,3 +125,72 @@ test('0017 upgrades sequentially through the kitchen rollout while keeping exist
       }
     }
   }));
+
+test('0020 upgrades in order without changing legacy wishes, votes, claims, ready photos, grants or tickets',()=>
+  withHistoricalDatabase('202612010020',async(db,apply)=>{
+    const owner=randomUUID(),cook=randomUUID(),source=randomUUID(),dish=randomUUID(),version=randomUUID(),object=randomUUID();
+    const wish=randomUUID(),claim=randomUUID(),upload=randomUUID(),photo=randomUUID(),objectKey=randomUUID(),ticket=randomUUID();
+    for(const actor of [owner,cook]) {
+      await db.query('insert into auth.users(id,email) values($1,$2)',[actor,actor+'@test.invalid']);
+      await db.query('insert into public.accounts(id) values($1)',[actor]);
+    }
+    const {rows:[original]}=await db.query("select public.create_s1_work($1,$2,'zh','旧原题','有共同点','洋芋','原作者') as id",[source,owner]);
+    await db.query('insert into public.works(id,owner_id) values($1,$2)',[dish,cook]);
+    await db.query("insert into public.use_objects(id,host_work_id,owner_id,kind) values($1,$2,$3,'single')",[object,dish,cook]);
+    const body={recipe:{name:'旧实做',servings:2,minutes:30,ingredients:['洋芋 两个'],
+      ingredientAmounts:[{name:'洋芋',amount:'两个'}],steps:['煮软。'],result:'已盛好。'}};
+    await db.query(`insert into public.content_versions(id,work_id,seq,author_id,locale,stamp_code,credit,body)
+      values($1,$2,1,$3,'zh','personal_recipe','旧署名',$4)`,[version,dish,cook,body]);
+    await db.query(`update public.works set state='published',current_version_id=$2,revision=1,published_at=statement_timestamp()
+      where id=$1`,[dish,version]);
+    await db.query('insert into public.work_parts values($1,1,$1)',[version]);
+    await db.query(`insert into public.sentence_grants(speaker_id,sentence_version_id,use_object_id,purpose,state)
+      values($1,$2,$3,'display','granted'),($1,$2,$3,'export','granted')`,[cook,version,object]);
+    await db.query('insert into public.kitchen_wishes(id,source_work_id,source_version_id,dish) values($1,$2,$3,$4)',
+      [wish,source,original.id,'想看两个洋芋']);
+    await db.query('insert into public.kitchen_votes values($1,$2)',[wish,cook]);
+    await db.query('insert into public.kitchen_claims values($1,$2,$3,$4,$5)',[claim,wish,cook,dish,version]);
+    await db.query(`insert into public.operation_intents(id,account_id,operation,intent_key,digest,state,http_status,result_ref)
+      values($1,$2,'photo_upload','old-upload','upload','succeeded',201,$3)`,[upload,cook,{id:photo,workId:dish,versionId:version}]);
+    await db.query(`insert into public.recipe_media
+      (id,object_key,owner_id,work_id,version_id,use_object_id,upload_id,execution_generation,state,width,height,byte_length,sha256)
+      values($1,$2,$3,$4,$5,$6,$7,1,'ready',160,240,1024,$8)`,[photo,objectKey,cook,dish,version,object,upload,'ab'.repeat(32)]);
+    await db.query(`insert into public.recipe_media_grants(media_id,use_object_id,purpose,state)
+      values($1,$2,'display','granted'),($1,$2,'export','granted')`,[photo,object]);
+    const request={workId:dish,useObjectId:object,locale:'zh',sentenceVersionIds:[version],mediaIds:[photo],excerpt:false};
+    await db.query(`insert into public.operation_intents(id,account_id,operation,intent_key,digest,state,http_status,result_ref,export_request,export_quota_day)
+      values($1,$2,'export','old-ticket','print','succeeded',201,$3,$4,(statement_timestamp() at time zone 'UTC')::date)`,
+      [ticket,cook,{id:ticket},request]);
+    await db.query(`insert into public.ticket_exports(id,account_id,use_object_id,locale,version_ids,excerpt,dependency_manifest,pixels_expires_at,media_ids)
+      values($1,$2,$3,'zh',$4,false,$5,statement_timestamp()+interval '1 day',$6)`,
+      [ticket,cook,object,[version],{photos:[photo]},[photo]]);
+    await db.query(`insert into public.ticket_export_pages(export_id,page_number,version_ids,content_range,png)
+      values($1,1,$2,'旧成品照',$3)`,[ticket,[version],Buffer.from('0020-photo-ticket-pixels')]);
+
+    const relations=['works','content_versions','sentence_grants','kitchen_wishes','kitchen_votes','kitchen_claims','recipe_media',
+      'recipe_media_grants','operation_intents','ticket_exports','ticket_export_pages'];
+    const snapshot=async()=>{
+      const records=[];
+      for(const table of relations) {
+        const added=table==='kitchen_wishes'?['creator_id','state']:table==='recipe_media'?['private_until']:[];
+        const {rows}=await db.query(`select to_jsonb(t)-$1::text[] as row from public.${table} t order by 1`,[added]);
+        records.push(rows);
+      }
+      return records;
+    };
+    const before=await snapshot();
+    await apply('202612010021');
+    await apply('202612010022');
+    assert.deepEqual(await snapshot(),before);
+    assert.deepEqual((await db.query('select creator_id,state from public.kitchen_wishes where id=$1',[wish])).rows[0],
+      {creator_id:null,state:'active'});
+    assert.deepEqual((await db.query('select object_key,private_until from public.recipe_media where id=$1',[photo])).rows[0],
+      {object_key:objectKey,private_until:null});
+    assert.equal((await db.query('select 1 from public.recipe_media_deletions')).rowCount,0);
+    for(const table of ['recipe_media_attempt_days','recipe_media_deletions']) {
+      for(const role of ['anon','authenticated']) {
+        const {rows:[permission]}=await db.query("select has_table_privilege($1,$2,'select,insert,update,delete') as allowed",[role,'public.'+table]);
+        assert.equal(permission.allowed,false);
+      }
+    }
+  }));

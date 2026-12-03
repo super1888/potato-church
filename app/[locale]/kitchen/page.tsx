@@ -33,7 +33,9 @@ export default async function KitchenPage({params,searchParams}:{params:Promise<
         <a href={'/'+locale+'/works/'+recipe.workId}>{recipe.title}</a> · {recipe.credit} · {recipe.servings}{en?' servings':' 人份'} · {recipe.minutes}{en?' min':' 分钟'}
       </li>)}</ul>
     </section>}
+    {cooking?.state==='withdrawn'&&<p>{en?'Interest challenge withdrawn':'意愿题已撤回'}</p>}
     {cooking?.fulfilledWorkId?<p><a href={'/'+locale+'/works/'+cooking.fulfilledWorkId}>{en?'Read your submitted dish':'查看已交回的实做'}</a></p>:
+      cooking?.state==='withdrawn'?null:cooking?.source.closed?<p>{en?'The author has closed responses.':'来源作者已关闭接话。'}</p>:
       actor?<RecipeForm locale={locale} actor={actor} source={cooking?.source??origin??undefined} editing={editing??undefined}
         claim={cooking?{id:cooking.id,dish:cooking.dish}:undefined}/>:
         <p><a href={'/'+locale+'/login?returnTo='+encodeURIComponent('/'+locale+path)}>{en?'Sign in to record a dish':'登录后登记实做'}</a></p>}

@@ -64,7 +64,7 @@ function hosted():Store {
     async remove(key) {
       const result=await request('object/'+bucket,{method:'DELETE',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({prefixes:[objectName(key)]})});
-      if(!result.ok&&result.status!==404) throw unavailable();
+      if(!result.ok) throw unavailable();
     },
   };
 }

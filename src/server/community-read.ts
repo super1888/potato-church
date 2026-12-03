@@ -56,7 +56,10 @@ export type ArchivedSentence = SentenceProjection & {
   recipe?:PersonalRecipe;
 };
 export async function getReferencedVersion(workId:string,versionId:string,db:Pick<PoolClient,'query'>=pool()):Promise<ArchivedSentence|null> {
-  if (!validId(workId) || !validId(versionId)) return null;
+  return (await getReferencedVersions(workId,[versionId],db))[0]??null;
+}
+export async function getReferencedVersions(workId:string,versionIds:string[],db:Pick<PoolClient,'query'>=pool()):Promise<ArchivedSentence[]> {
+  if (!validId(workId) || !versionIds.length || !versionIds.every(validId)) return [];
   // Each exact version needs its own display history. A translation also depends on its original.
   // An existing withdrawn row is proof of a formerly granted use; a never-published version has no public tombstone.
   const result=await db.query<ArchivedSentence & {recipeBody:unknown}>(`with candidate as (
@@ -64,7 +67,7 @@ export async function getReferencedVersion(workId:string,versionId:string,db:Pic
         orig.credit as original_credit,orig.locale as original_locale,
         (w.state='published' and g.state='granted' and og.state='granted') as visible
     from public.works w join public.use_objects u on u.host_work_id=w.id and u.kind='single'
-    join public.content_versions v on v.work_id=w.id and v.id=$2
+    join public.content_versions v on v.work_id=w.id and v.id=any($2::uuid[])
     join public.content_versions orig on orig.work_id=w.id and orig.id=coalesce(v.source_version_id,v.id)
       and orig.source_version_id is null
     join public.sentence_grants g on g.use_object_id=u.id and g.sentence_version_id=v.id and g.purpose='display'
@@ -79,11 +82,11 @@ export async function getReferencedVersion(workId:string,versionId:string,db:Pic
     case when visible then body->>'subject' end as subject,case when visible then body->>'reason' end as reason,
     case when visible then source_version_id end as "sourceVersionId",
     case when visible then original_locale end as "originalLocale",case when visible then original_credit end as "originalCredit"
-    from candidate`,[workId,versionId]);
-  if(!result.rows[0]) return null;
-  const {recipeBody,...line}=result.rows[0];
-  const recipe=personalRecipe(recipeBody);
-  return recipe?{...line,recipe}:line;
+    from candidate`,[workId,versionIds]);
+  return result.rows.map(({recipeBody,...line})=>{
+    const recipe=personalRecipe(recipeBody);
+    return recipe?{...line,recipe}:line;
+  });
 }
 
 export async function getCommunity(id:string, options:{limit?:number;cursor?:string|null;locale?:string}={}):Promise<Community|null> {

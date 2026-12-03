@@ -32,8 +32,10 @@ async function run() {
   }
   const [action,...args]=process.argv.slice(2);
   if (action==='queue') {
-    console.table((await pool().query("select id,operation,work_id,version_id,reason from public.editorial_cases where state='pending_independent_review' order by id")).rows);
-    console.table((await pool().query('select id,work_id,reason from public.reports order by id')).rows);
+    console.table((await pool().query(`select id,operation,work_id,version_id,reason,wish_report_id
+      from public.editorial_cases where state='pending_independent_review' order by id`)).rows);
+    console.table((await pool().query(`select r.id,r.work_id,r.reason,r.state,r.wish_id,q.dish,q.source_version_id
+      from public.reports r left join public.kitchen_wishes q on q.id=r.wish_id order by r.id`)).rows);
     return;
   }
   let result;
@@ -43,6 +45,13 @@ async function run() {
     result=await runIntent(actor,key,'editorial_resolve',{caseId,verdict},async db=>{
       await editorialQuery(db,'select public.resolve_s2_editorial($1,$2,$3)',[actor,caseId,verdict]);
       return {status:200,data:{id:caseId}};
+    });
+  } else if(action==='wish-takedown') {
+    const [reportId,key,reason]=args;
+    if(args.length!==3||![reportId,key].every(validId)||!reason?.trim()||reason.trim().length>1500) throw Error('Invalid proposal arguments');
+    result=await runIntent(actor,key,'editorial_request',{action,reportId,reason},async db=>{
+      const row=await editorialQuery(db,'select public.request_kitchen_wish_review($1,$2,$3,$4) as id',[actor,key,reportId,reason]);
+      return {status:201,data:{id:row.rows[0].id}};
     });
   } else {
     const [workId,versionId,key,reason]=args;

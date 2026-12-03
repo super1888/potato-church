@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {pool,validId} from './db';
 import {kitchenSource,readClaim,type ReproductionKind} from './kitchen-read';
+import {kitchenLimit} from './kitchen-limits';
 import {parsePersonalRecipe} from './recipe';
 import {runIntent} from './s2-intents';
 import {appendSingleVersion} from './single-version';
@@ -55,12 +56,13 @@ export async function publishRecipe(db:PoolClient,actor:string,body:Body) {
     await requireSource(db,source.workId,source.versionId,true);
   }
   if(claimId) {
-    const {rows:[claim]}=await db.query<{recipe_work_id:string|null;source_work_id:string;source_version_id:string}>(`
-      select c.recipe_work_id,q.source_work_id,q.source_version_id from public.kitchen_claims c
+    const {rows:[claim]}=await db.query<{recipe_work_id:string|null;source_work_id:string;source_version_id:string;state:string}>(`
+      select c.recipe_work_id,q.source_work_id,q.source_version_id,q.state from public.kitchen_claims c
       join public.kitchen_wishes q on q.id=c.wish_id where c.id=$1 and c.account_id=$2 for update of c`,[claimId,actor]);
     if(!claim) throw new WorkError(404,'NOT_FOUND');
     if(claim.recipe_work_id) throw new WorkError(409,'CLAIM_ALREADY_FULFILLED');
     if(claim.source_work_id!==source!.workId||claim.source_version_id!==source!.versionId) throw new WorkError(422,'INVALID_SOURCE');
+    if(claim.state!=='active') throw new WorkError(410,'WISH_WITHDRAWN');
   }
   const workId=randomUUID();
   await db.query('insert into public.works(id,owner_id) values($1,$2)',[workId,actor]);
@@ -103,18 +105,28 @@ export function kitchenVote(actor:string,key:string|null,workId:string,body:Body
     if(body.wishId===undefined) {
       only(body,['sourceVersionId','dish']);
       const versionId=id(body.sourceVersionId);
-      await requireSource(db,workId,versionId,false);
+      const source=await requireSource(db,workId,versionId,false);
       if(typeof body.dish!=='string'||!body.dish.trim()||body.dish.length>160||body.dish.includes('\0'))
         throw new WorkError(422,'DISH_REQUIRED');
       const dish=body.dish.trim();
-      const {rows:[wish]}=await db.query<{id:string}>(`insert into public.kitchen_wishes(source_work_id,source_version_id,dish)
-        values($1,$2,$3) on conflict(source_version_id,dish) do update set dish=excluded.dish returning id`,[workId,versionId,dish]);
-      wishId=wish.id;
+      const {rows:[existing]}=await db.query<{id:string;state:string}>(`select id,state from public.kitchen_wishes
+        where source_version_id=$1 and dish=$2`,[versionId,dish]);
+      if(existing) {
+        if(existing.state!=='active') throw new WorkError(410,'WISH_WITHDRAWN');
+        wishId=existing.id;
+      } else {
+        if(source.closed) throw new WorkError(409,'CHAIN_CLOSED');
+        const {rows:[{used}]}=await db.query<{used:number}>(`select count(*)::int as used from public.kitchen_wishes
+          where source_work_id=$1 and creator_id=$2`,[workId,actor]);
+        if(used>=kitchenLimit('POTATO_WISHES_PER_WORK',3)) throw new WorkError(429,'WISH_CREATION_LIMIT');
+        const {rows:[wish]}=await db.query<{id:string}>(`insert into public.kitchen_wishes(source_work_id,source_version_id,dish,creator_id)
+          values($1,$2,$3,$4) returning id`,[workId,versionId,dish,actor]);
+        wishId=wish.id;
+      }
     } else {
       only(body,['wishId']);
       wishId=id(body.wishId,'INVALID_WISH');
-      const wish=await getWish(db,workId,wishId);
-      await requireSource(db,workId,wish.source_version_id,false);
+      await requireVisibleWish(db,workId,wishId);
     }
     await db.query('insert into public.kitchen_votes(wish_id,account_id) values($1,$2) on conflict do nothing',[wishId,actor]);
     return {status:200,data:{id:wishId,workId}};
@@ -122,10 +134,32 @@ export function kitchenVote(actor:string,key:string|null,workId:string,body:Body
 }
 
 async function getWish(db:Pick<PoolClient,'query'>,workId:string,wishId:string) {
-  const {rows:[wish]}=await db.query<{source_version_id:string;dish:string}>(
-    'select source_version_id,dish from public.kitchen_wishes where id=$1 and source_work_id=$2',[wishId,workId]);
+  const {rows:[wish]}=await db.query<{source_version_id:string;dish:string;state:string;creator_id:string|null}>(
+    'select source_version_id,dish,state,creator_id from public.kitchen_wishes where id=$1 and source_work_id=$2',[wishId,workId]);
   if(!wish) throw new WorkError(404,'NOT_FOUND');
   return wish;
+}
+
+export async function requireVisibleWish(db:Pick<PoolClient,'query'>,workId:string,wishId:string,needsOpen=false) {
+  const wish=await getWish(db,workId,wishId);
+  if(wish.state!=='active') throw new WorkError(404,'NOT_FOUND');
+  await requireSource(db,workId,wish.source_version_id,needsOpen);
+  return wish;
+}
+
+export function withdrawKitchenWish(actor:string,key:string|null,workId:string,body:Body) {
+  return runIntent(actor,key,'kitchen_wish_withdraw',{workId,body},async db=>{
+    only(body,['wishId']);
+    const wishId=id(body.wishId,'INVALID_WISH');
+    await lockKitchenHosts(db,[workId]);
+    const wish=await getWish(db,workId,wishId);
+    if(wish.creator_id!==actor) {
+      await requireVisibleWish(db,workId,wishId);
+      throw new WorkError(403,'OWNER_REQUIRED');
+    }
+    await db.query("update public.kitchen_wishes set state='withdrawn' where id=$1 and state='active'",[wishId]);
+    return {status:200,data:{id:wishId,workId,state:wish.state==='moderated'?'moderated':'withdrawn'}};
+  });
 }
 
 export function kitchenClaim(actor:string,key:string|null,workId:string,body:Body) {
@@ -133,8 +167,7 @@ export function kitchenClaim(actor:string,key:string|null,workId:string,body:Bod
     only(body,['wishId']);
     const wishId=id(body.wishId,'INVALID_WISH');
     await lockKitchenHosts(db,[workId]);
-    const wish=await getWish(db,workId,wishId);
-    await requireSource(db,workId,wish.source_version_id,true);
+    await requireVisibleWish(db,workId,wishId,true);
     const {rows:[claim]}=await db.query<{id:string}>(`insert into public.kitchen_claims(wish_id,account_id)
       values($1,$2) on conflict(wish_id,account_id) do update set wish_id=excluded.wish_id returning id`,[wishId,actor]);
     return {status:201,data:{id:claim.id,workId}};
@@ -144,13 +177,12 @@ export function kitchenClaim(actor:string,key:string|null,workId:string,body:Bod
 export async function readKitchenReceipt(actor:string,operation:string,ref:{id:string;workId?:string}) {
   if(operation==='kitchen_claim') {
     const claim=await readClaim(actor,ref.id);
-    return claim?{id:claim.id,workId:claim.workId,wishId:claim.wishId,fulfilled:!!claim.fulfilledWorkId}:null;
+    return claim?.state==='available'?{id:claim.id,workId:claim.workId,wishId:claim.wishId,fulfilled:!!claim.fulfilledWorkId}:null;
   }
   if(!ref.workId) return null;
   const db=pool(),workId=ref.workId;
   try {
-    const wish=await getWish(db,workId,ref.id);
-    await requireSource(db,workId,wish.source_version_id,false);
+    const wish=await requireVisibleWish(db,workId,ref.id);
     const {rows:[count]}=await db.query<{votes:number}>('select count(*)::int as votes from public.kitchen_votes where wish_id=$1',[ref.id]);
     return {id:ref.id,workId,dish:wish.dish,votes:count.votes};
   } catch(error) {

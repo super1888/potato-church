@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {after,before,test} from 'node:test';
+import {promisify} from 'node:util';
 import {mutateCommunity} from '../src/server/community';
 import {getReferencedVersion} from '../src/server/community-read';
 import {pool,requireLocalDatabase} from '../src/server/db';
 import {createDuo} from '../src/server/grants';
-import {kitchenClaim,kitchenVote} from '../src/server/kitchen';
-import {kitchenSource,readKitchenWishes,readRecipeOrigin,readRecipeWish,readReproductions} from '../src/server/kitchen-read';
+import {kitchenClaim,kitchenVote,withdrawKitchenWish} from '../src/server/kitchen';
+import {readClaim,readKitchenWishes,readRecipeOrigin,readRecipeWish,readReproductions} from '../src/server/kitchen-read';
 import {publicRecord,withdrawnSingle} from '../src/server/public-record';
-import {getWork,mutateWork} from '../src/server/works';
+import {getOperation,getWork,mutateWork} from '../src/server/works';
 
 const author=randomUUID(),cook=randomUUID(),secondCook=randomUUID();
 before(async()=>{
@@ -102,10 +104,14 @@ test('parallel votes and claims deduplicate, and a claimed dish can be submitted
   const votes=await Promise.all([randomUUID(),randomUUID(),randomUUID()].map(key=>kitchenVote(cook,key,root.id,newWish)));
   const wishId=votes[0].data!.id;
   assert.ok(votes.every(vote=>vote.status===200&&vote.data?.id===wishId));
-  const source=await kitchenSource(pool(),root.id,root.versionId!);
-  assert.equal((await readKitchenWishes(source!,cook))[0].votes,1);
+  const counts=async()=>(await readKitchenWishes(root.id,cook)).wishes[0];
+  const firstWish=await counts();
+  assert.equal(firstWish.state,'available');
+  assert.equal(firstWish.votes,1);
   await kitchenVote(secondCook,randomUUID(),root.id,{wishId});
-  assert.equal((await readKitchenWishes(source!,cook))[0].votes,2);
+  const voted=await counts();
+  assert.equal(voted.state,'available');
+  assert.equal(voted.votes,2);
   const claims=await Promise.all([randomUUID(),randomUUID()].map(key=>kitchenClaim(cook,key,root.id,{wishId})));
   const claimId=claims[0].data!.id;
   assert.ok(claims.every(claim=>claim.status===201&&claim.data?.id===claimId));
@@ -117,7 +123,103 @@ test('parallel votes and claims deduplicate, and a claimed dish can be submitted
   assert.equal(accepted.status,201);
   assert.equal((first.status===201?second:first).code,'CLAIM_ALREADY_FULFILLED');
   assert.equal((await readRecipeWish(accepted.data!.id))?.id,wishId);
-  const [wish]=await readKitchenWishes(source!,cook);
+  const wish=await counts();
+  assert.equal(wish.state,'available');
   assert.equal(wish.fulfilled,true);
   assert.deepEqual(wish.recipes.map(item=>item.workId),[accepted.data!.id]);
+});
+
+test('only the wish creator can withdraw text, retaining votes, claims and independently published recipes',async()=>{
+  const root=await original();
+  const proposed=await kitchenVote(cook,randomUUID(),root.id,{dish:'两碟洋芋',sourceVersionId:root.versionId});
+  const wishId=proposed.data!.id;
+  const {rows:[row]}=await pool().query('select creator_id from public.kitchen_wishes where id=$1',[wishId]);
+  assert.equal(row.creator_id,cook);
+  const claimed=await kitchenClaim(cook,randomUUID(),root.id,{wishId});
+  const pending=await kitchenClaim(secondCook,randomUUID(),root.id,{wishId});
+  const source={workId:root.id,versionId:root.versionId,kind:'reproduction',reason:'跟随原梗做出两碟。'};
+  const completed=await publish(cook,{...recipe('已做的洋芋'),source,claimId:claimed.data!.id});
+  assert.equal(completed.status,201);
+  const removal={wishId},key=randomUUID();
+  assert.equal((await withdrawKitchenWish(secondCook,randomUUID(),root.id,removal)).status,403);
+  const withdrawn=await withdrawKitchenWish(cook,key,root.id,removal);
+  assert.equal(withdrawn.status,200);
+  assert.deepEqual(await withdrawKitchenWish(cook,key,root.id,removal),withdrawn);
+  assert.deepEqual((await readKitchenWishes(root.id,null)).wishes,[{id:wishId,state:'withdrawn',
+    recipes:[{workId:completed.data!.id,title:'已做的洋芋',credit:'厨房作者'}]}]);
+  assert.deepEqual(await readRecipeWish(completed.data!.id),{id:wishId,state:'withdrawn'});
+  assert.equal((await getWork(completed.data!.id))?.recipe?.name,'已做的洋芋');
+  assert.equal((await readClaim(cook,claimed.data!.id))?.fulfilledWorkId,completed.data!.id);
+  assert.deepEqual(await readClaim(secondCook,pending.data!.id),
+    {id:pending.data!.id,wishId,fulfilledWorkId:null,state:'withdrawn'});
+  assert.equal((await getOperation(cook,proposed.operationId)).status,410);
+  assert.equal((await getOperation(secondCook,pending.operationId)).status,410);
+  assert.equal((await kitchenVote(secondCook,randomUUID(),root.id,removal)).status,404);
+  assert.equal((await kitchenClaim(author,randomUUID(),root.id,removal)).status,404);
+  assert.equal((await publish(secondCook,{...recipe(),source,claimId:pending.data!.id})).code,'WISH_WITHDRAWN');
+  assert.equal((await pool().query('select 1 from public.kitchen_votes where wish_id=$1',[wishId])).rowCount,1);
+  assert.equal((await pool().query('select 1 from public.kitchen_claims where wish_id=$1',[wishId])).rowCount,2);
+});
+
+test('wish creation is capped per account and work across versions under concurrent writes',async()=>{
+  const root=await original();
+  const propose=(name:string,versionId=root.versionId)=>kitchenVote(cook,randomUUID(),root.id,{dish:name,sourceVersionId:versionId});
+  const first=await propose('第一道菜');
+  const second=await propose('第二道菜');
+  assert.equal(first.status,200);
+  assert.equal(second.status,200);
+  const contested=await Promise.all(['并发甲','并发乙','并发丙'].map(name=>propose(name)));
+  assert.equal(contested.filter(item=>item.status===200).length,1);
+  assert.equal(contested.filter(item=>item.status===429&&item.code==='WISH_CREATION_LIMIT').length,2);
+  assert.equal((await propose('第四道菜')).code,'WISH_CREATION_LIMIT');
+  assert.equal((await withdrawKitchenWish(cook,randomUUID(),root.id,{wishId:first.data!.id})).status,200);
+  const next=await mutateCommunity(author,randomUUID(),'version',root.id,{expectedRevision:root.revision,locale:'zh',
+    subject:'新原题',reason:'保留原做法',conclusion:'如今多一个褶',credit:'原作者',displayConsent:true});
+  assert.equal((await propose('新版仍是第四道',next.data!.versionId)).code,'WISH_CREATION_LIMIT');
+  const peerWish=await kitchenVote(secondCook,randomUUID(),root.id,{dish:'另一人提议',sourceVersionId:next.data!.versionId});
+  assert.equal(peerWish.status,200);
+  assert.equal((await mutateCommunity(author,randomUUID(),'settings',root.id,{expectedRevision:1,chainClosed:true})).status,200);
+  assert.equal((await kitchenVote(cook,randomUUID(),root.id,{wishId:peerWish.data!.id})).status,200);
+  assert.equal((await propose('另一人提议',next.data!.versionId)).data?.id,peerWish.data!.id);
+  assert.equal((await kitchenVote(secondCook,randomUUID(),root.id,{dish:'关闭后的新题',sourceVersionId:next.data!.versionId})).code,'CHAIN_CLOSED');
+  assert.equal((await kitchenClaim(cook,randomUUID(),root.id,{wishId:peerWish.data!.id})).code,'CHAIN_CLOSED');
+  assert.equal((await pool().query('select 1 from public.kitchen_wishes where source_work_id=$1 and creator_id=$2',[root.id,cook])).rowCount,3);
+});
+
+test('wish reports share independent review and approval hides just the reported wish after revision',async()=>{
+  const root=await original();
+  const proposed=await kitchenVote(cook,randomUUID(),root.id,{dish:'需要复核的题面',sourceVersionId:root.versionId});
+  const untouched=await kitchenVote(cook,randomUUID(),root.id,{dish:'邻近的正常题面',sourceVersionId:root.versionId});
+  const body={workId:root.id,wishId:proposed.data!.id,reason:'题面需按现有规则复核'};
+  const report=await mutateCommunity(secondCook,randomUUID(),'report',root.id,body);
+  assert.equal(report.status,201);
+  const otherWork=await original();
+  assert.equal((await mutateCommunity(secondCook,randomUUID(),'report',otherWork.id,{...body,workId:otherWork.id})).status,404);
+  const reviewer=randomUUID();
+  await pool().query('insert into auth.users(id,email) values($1,$2)',[reviewer,reviewer+'@example.test']);
+  await pool().query('insert into public.accounts(id) values($1)',[reviewer]);
+  await pool().query('insert into public.editorial_reviewers(account_id) select unnest($1::uuid[])',[[author,cook,secondCook,reviewer]]);
+  const editorial=promisify(execFile);
+  const cli=(actor:string,...args:string[])=>editorial(process.execPath,['--import','tsx','scripts/editorial.ts',...args],
+    {env:{...process.env,POTATO_EDITOR_ID:actor}});
+  const proposalKey=randomUUID();
+  const {stdout}=await cli(author,'wish-takedown',report.data!.id,proposalKey,'仅复核这条意愿题');
+  assert.match(stdout,/pending_independent_review/);
+  const review=stdout.match(/[0-9a-f-]{36}/)?.[0];
+  assert.ok(review);
+  assert.match((await cli(author,'queue')).stdout,new RegExp(review));
+  assert.match((await cli(author,'wish-takedown',report.data!.id,proposalKey,'仅复核这条意愿题')).stdout,new RegExp(review));
+  const resolve=async(actor:string)=>(await pool().query('select public.resolve_s2_editorial($1,$2,$3) as state',
+    [actor,review,'approved'])).rows[0].state;
+  for(const recused of [author,cook,secondCook]) assert.equal(await resolve(recused),'pending_independent_review');
+  const changed=await mutateCommunity(author,randomUUID(),'version',root.id,{expectedRevision:root.revision,locale:'zh',
+    subject:'修订后来源',reason:'补充一个说明',conclusion:'保留旧题的版号',credit:'原作者',displayConsent:true});
+  assert.equal(changed.status,201);
+  assert.match((await cli(reviewer,'resolve',review,'approved',randomUUID())).stdout,/approved/);
+  const {wishes}=await readKitchenWishes(root.id,secondCook);
+  assert.deepEqual(wishes.find(wish=>wish.id===proposed.data!.id),{id:proposed.data!.id,state:'withdrawn',recipes:[]});
+  assert.equal(wishes.find(wish=>wish.id===untouched.data!.id)?.state,'available');
+  assert.equal((await pool().query('select state from public.reports where id=$1',[report.data!.id])).rows[0].state,'reviewed');
+  assert.equal((await getWork(root.id))?.versionId,changed.data?.versionId);
+  assert.equal((await getOperation(cook,proposed.operationId)).status,410);
 });

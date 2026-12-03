@@ -12,7 +12,11 @@ export function Photos({workId,versionId,photos,actor,locale}:{workId:string;ver
   const [file,setFile]=useState<File|null>(null),[checked,setChecked]=useState<string[]>([]);
   const [notice,setNotice]=useState('');
   const router=useRouter();
-  const {write,busy,message}=useCommunityWrite(locale,actor??'',({code})=>{
+  const {write,busy,message}=useCommunityWrite(locale,actor??'',({code,resetAt})=>{
+    if(code==='PHOTO_DAILY_LIMIT'&&resetAt) {
+      const reset=new Date(resetAt).toLocaleString(en?'en':'zh-CN');
+      return en?`Daily photo upload limit reached. Try again after ${reset}.`:`今日照片上传次数已用完，请于 ${reset} 后重试。`;
+    }
     const copy:Record<string,[string,string]>={
       PHOTO_TOO_LARGE:['请选择 4 MiB 以内的照片。','Choose a photo no larger than 4 MiB.'],
       PHOTO_PIXEL_LIMIT:['照片像素超限，请缩小后再上传。','Reduce the pixel dimensions and upload again.'],
@@ -20,6 +24,7 @@ export function Photos({workId,versionId,photos,actor,locale}:{workId:string;ver
       PHOTO_INVALID:['照片无法完整解码，请重新保存或选择另一张。','The photo could not be decoded. Save it again or choose another.'],
       PHOTO_PROCESSING_INTERRUPTED:['照片处理已中断，请重试。','Photo processing was interrupted. Please retry.'],
       PHOTO_STORAGE_UNAVAILABLE:['照片存储暂不可用，请稍后重试。','Photo storage is temporarily unavailable. Try again later.'],
+      PHOTO_VERSION_LIMIT:['这个版本的成品照已达上限，撤回一张后可继续上传。','This version has reached its photo limit. Withdraw a photo to upload another.'],
     };
     return copy[code??'']?.[en?1:0];
   });

@@ -3,7 +3,7 @@ import {getShrineByWork} from './shrine';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {runIntent} from './s2-intents';
-import {lockKitchenHosts,recipeSourceWork,reviseRecipe} from './kitchen';
+import {lockKitchenHosts,recipeSourceWork,requireVisibleWish,reviseRecipe} from './kitchen';
 import {appendSingleVersion} from './single-version';
 import {parseSubmission, validId, WorkError, type Locale} from './works';
 
@@ -118,6 +118,14 @@ export function mutateCommunity(account:string,key:string|null,operation:Communi
     if(secondary) await lockKitchenHosts(db,[id,secondary]);
     else await lockWork(db,id);
     if (operation==='report') {
+      if (body.wishId!==undefined) {
+        allowed(body,['workId','wishId','reason']);
+        if(typeof body.wishId!=='string'||!validId(body.wishId)) throw new WorkError(422,'INVALID_WISH');
+        await requireVisibleWish(db,id,body.wishId);
+        const {rows:[report]}=await db.query<{id:string}>(`insert into public.reports(work_id,reporter_id,reason,wish_id)
+          values($1,$2,$3,$4) returning id`,[id,account,textField(body,'reason',1500),body.wishId]);
+        return {status:201,data:{id:report.id,workId:id}};
+      }
       const allowedTarget=await db.query<{kind:string}>(`select u.kind from public.works w join public.use_objects u on u.host_work_id=w.id
         where w.id=$1 and (
           (u.kind='single' and (w.owner_id=$2 or (w.state='published' and exists (

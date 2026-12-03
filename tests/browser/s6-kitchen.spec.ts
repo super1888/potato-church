@@ -159,6 +159,15 @@ test('keyboard kitchen submission returns a dish to its wish, and withdrawing a 
     expect(neutral.status()).toBe(200);
     expect(await sharp(await neutral.body()).metadata()).toMatchObject({width:1200,height:630});
 
+    await query(`insert into public.recipe_media_attempt_days(account_id,utc_day,attempts)
+      select owner_id,(statement_timestamp() at time zone 'UTC')::date,30 from public.works where id=$1
+      on conflict(account_id,utc_day) do update set attempts=30`,[work.id]);
+    const limited=await cook.request.post('/api/v1/media?workId='+work.id+'&versionId='+work.versionId,
+      {data:await photoWithLocation(),headers:{origin,'Idempotency-Key':randomUUID(),'Content-Type':'image/jpeg'}});
+    expect(limited.status()).toBe(429);
+    expect((await limited.json()).error).toMatchObject({code:'PHOTO_DAILY_LIMIT',resetAt:expect.stringMatching(/T00:00:00\.000Z$/)});
+    expect(Number(limited.headers()['retry-after'])).toBeGreaterThan(0);
+
     await query("update public.works set state='private' where id=$1",[work.id]);
     expect((await request.get(workPath)).status()).toBe(404);
     expect((await other.request.get('/api/v1/works/'+work.id)).status()).toBe(404);
@@ -206,5 +215,61 @@ test('a public shrine recipe links to a signed human adaptation without changing
     await expect(cook.getByText('来源已撤回',{exact:true})).toBeVisible();
     await expect(cook.getByRole('heading',{name:'蒸煮薯泥'})).toBeVisible();
     await expect(cook.getByRole('link',{name:answer.recipe.name})).toHaveCount(0);
+  } finally {await peer.close();}
+});
+
+test('the current source keeps a voted challenge pinned to its historical version until that version loses display',async({page,browser})=>{
+  const peer=await browser.newContext({baseURL:origin});
+  try {
+    const cook=await peer.newPage();
+    await Promise.all([signIn(page),signIn(cook)]);
+    const first=await success(write(page.request,'/works',{locale:'zh',subject:'旧版土豆做法',
+      reason:'留一行只在旧版的理由',conclusion:'这里是初版原话',credit:'原作者甲',displayConsent:true}));
+    const workPath='/zh/works/'+first.id;
+    const challenge=await success(write(page.request,'/works/'+first.id+'/votes',{dish:'想看出锅的薄片',sourceVersionId:first.versionId}));
+    await success(write(cook.request,'/works/'+first.id+'/votes',{wishId:challenge.id}));
+    const claim=await success(write(cook.request,'/works/'+first.id+'/claims',{wishId:challenge.id}));
+    const revised=await success(write(page.request,'/works/'+first.id+'/versions',{locale:'zh',subject:'新写法',
+      reason:'增加一句说明',conclusion:'当前版另记做法',credit:'原作者甲',displayConsent:true,expectedRevision:first.revision}));
+    expect(revised.versionId).not.toBe(first.versionId);
+
+    await cook.goto(workPath);
+    const tile=cook.locator('#wish-'+challenge.id);
+    await expect(cook.getByRole('heading',{name:'当前版另记做法'})).toBeVisible();
+    await expect(tile.getByRole('heading',{name:'想看出锅的薄片'})).toBeVisible();
+    await expect(tile.getByText('2 人想看')).toBeVisible();
+    await tile.getByText('举报此意愿题',{exact:true}).click();
+    await tile.getByRole('textbox',{name:'举报原因'}).fill('请复核这条题面的表达。');
+    await tile.getByRole('button',{name:'提交举报'}).click();
+    await expect(tile.getByRole('status')).toContainText('举报已受理');
+    await tile.getByRole('link',{name:'针对第 1 版'}).click();
+    await expect(cook).toHaveURL(origin+workPath+'?version='+first.versionId);
+    await expect(cook.getByRole('heading',{name:'这里是初版原话'})).toBeVisible();
+    await cook.goto(workPath);
+    await tile.getByRole('link',{name:'交回成品'}).click();
+    await expect(cook).toHaveURL(origin+'/zh/kitchen?claim='+claim.id);
+    await expect(cook.getByRole('textbox',{name:'菜名'})).toHaveValue('想看出锅的薄片');
+    const made=await success(write(cook.request,'/works',{...recipe('烤好的山芋薄片','实做者乙',{
+      workId:first.id,versionId:first.versionId,kind:'reproduction',reason:'按初版切成薄片。'}),claimId:claim.id}));
+    const recipePath='/zh/works/'+made.id;
+    await cook.goto(recipePath);
+    await cook.getByRole('link',{name:/回到意愿题/}).click();
+    await expect(cook).toHaveURL(origin+workPath+'?wish='+challenge.id+'#wish-'+challenge.id);
+    await expect(tile.getByRole('link',{name:'烤好的山芋薄片'})).toBeVisible();
+    await expect(tile.getByText('已交回成品')).toBeVisible();
+
+    await grant(page.request,first.versionId,first.useObjectId,'display',true);
+    await cook.reload();
+    await expect(cook.getByRole('heading',{name:'当前版另记做法'})).toBeVisible();
+    await expect(tile.getByRole('heading',{name:'意愿题已撤回'})).toBeVisible();
+    await expect(tile.getByText('想看出锅的薄片')).toHaveCount(0);
+    await expect(tile.getByRole('link',{name:'针对第 1 版'})).toHaveCount(0);
+    await expect(tile.getByRole('link',{name:'烤好的山芋薄片'})).toBeVisible();
+    await cook.goto(workPath+'?version='+first.versionId);
+    await expect(cook.getByRole('heading',{name:'来源已撤回'})).toBeVisible();
+    await expect(cook.getByText('留一行只在旧版的理由')).toHaveCount(0);
+    await cook.goto(recipePath);
+    await expect(cook.getByRole('heading',{name:'烤好的山芋薄片'})).toBeVisible();
+    await expect(cook.getByText('意愿题已撤回',{exact:true})).toBeVisible();
   } finally {await peer.close();}
 });

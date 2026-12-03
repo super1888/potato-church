@@ -14,7 +14,7 @@ import {Withdraw} from '@/src/components/Withdraw';
 import {TicketExport} from '@/src/components/exports/TicketExport';
 import {getSingleExportOptions} from '@/src/server/export-inputs';
 import {pool} from '@/src/server/db';
-import {kitchenSource,readKitchenWishes,readRecipeOrigin,readRecipeVersions,readRecipeWish,readReproductions,type KitchenSource,type KitchenWish} from '@/src/server/kitchen-read';
+import {kitchenSources,kitchenWishPageSize,readKitchenWishes,readRecipeOrigin,readRecipeVersions,readRecipeWish,readReproductions,type KitchenSource,type KitchenWish} from '@/src/server/kitchen-read';
 import {photoOptions} from '@/src/server/photos';
 import {KitchenLinks} from '@/src/components/kitchen/KitchenLinks';
 import {Photos} from '@/src/components/kitchen/Photos';
@@ -41,15 +41,19 @@ export async function generateMetadata({params}:{params:Params}) {
 
 export default async function WorkPage({params,searchParams}:{
   params:Params;
-  searchParams:Promise<{view?:string;version?:string;cursor?:string}>;
+  searchParams:Promise<{view?:string;version?:string;cursor?:string;wish?:string;wishPage?:string}>;
 }){
-  const [{locale,id},{view,version,cursor}]=await Promise.all([params,searchParams]);
-  if(!validId(id)||(version&&!validId(version))) notFound();
+  const [{locale,id},{view,version,cursor,wish:focusId,wishPage}]=await Promise.all([params,searchParams]);
+  const page=wishPage===undefined?1:Number(wishPage);
+  if(!validId(id)||(version&&!validId(version))||(focusId&&!validId(focusId))||
+    !Number.isSafeInteger(page)||page<1||!Number.isSafeInteger((page-1)*kitchenWishPageSize)) notFound();
   const en=locale==='en';
   const base='/works/'+id;
   const query=new URLSearchParams();
   if(view==='original') query.set('view','original');
   if(version) query.set('version',version);
+  if(focusId) query.set('wish',focusId);
+  if(wishPage) query.set('wishPage',wishPage);
   const path=base+(query.size?'?'+query:'');
   const account=await currentAccount().catch(()=>null);
   const actor=account?.id??null;
@@ -59,7 +63,8 @@ export default async function WorkPage({params,searchParams}:{
   let related:Awaited<ReturnType<typeof readReproductions>>=[];
   let origin:Awaited<ReturnType<typeof readRecipeOrigin>>=null;
   let wish:Awaited<ReturnType<typeof readRecipeWish>>=null;
-  let topics:{source:KitchenSource;wishes:KitchenWish[]}[]=[];
+  let topics:{source:KitchenSource|null;wishes:KitchenWish[]}[]=[];
+  let moreWishes=false;
   try {
     record=await readRecord(id,version||view==='original'?undefined:locale,actor);
     withdrawn=!record&&await withdrawnSingle(id,{locale,cursor});
@@ -77,9 +82,17 @@ export default async function WorkPage({params,searchParams}:{
     if(work||shrine||withdrawn) {
       const candidates=shrine?shrine.parts.filter(part=>part.isAi&&part.recipe).map(part=>part.versionId):
         work&&past?.state!=='withdrawn'?[version??work.originalVersionId]:[];
-      const sources=(await Promise.all(candidates.map(idVersion=>kitchenSource(pool(),id,idVersion)))).filter(source=>source!==null);
-      topics=await Promise.all(sources.map(async source=>({source,wishes:await readKitchenWishes(source,actor)})));
-      related=await readReproductions(id,version);
+      const [sources,listed,reproductions]=await Promise.all([kitchenSources(pool(),id,candidates),
+        readKitchenWishes(id,actor,{versionId:version,focusId,page}),readReproductions(id,version)]);
+      related=reproductions;
+      moreWishes=listed.hasMore;
+      if(shrine) {
+        topics=sources.map(source=>({source,wishes:listed.wishes.filter(wish=>wish.state==='available'&&wish.versionId===source.versionId)}));
+        const hidden=listed.wishes.filter(wish=>wish.state==='withdrawn');
+        if(hidden.length) topics.push({source:null,wishes:hidden});
+      } else if(sources[0]||listed.wishes.length) {
+        topics=[{source:sources[0]??null,wishes:listed.wishes}];
+      }
     }
     if(work?.recipe&&(past?.recipe||!version||version===work.versionId)) {
       const shown=version??work.versionId;
@@ -95,6 +108,12 @@ export default async function WorkPage({params,searchParams}:{
   const translated=work&&work.versionId!==work.originalVersionId;
   const archived=Boolean(version);
   const linkQuery=view==='original'?'?view=original':'';
+  function wishPagePath(number:number) {
+    const next=new URLSearchParams(query);
+    next.delete('wishPage');
+    if(number>1) next.set('wishPage',String(number));
+    return '/'+locale+base+(next.size?'?'+next:'')+'#interest-challenges';
+  }
   return <><SiteHeader locale={locale} path={path}/><main className={styles.shell} id="main-content"><article className={styles.paper}>
     {shrine?<PublicShrine shrine={shrine} locale={locale} actor={actor}/>:duo?<Duo card={duo} locale={locale} actor={actor} preview={false}/>:<>
       {past?<><span className={styles.stamp}>{en?'Referenced version':'所引版本'}</span>
@@ -137,6 +156,10 @@ export default async function WorkPage({params,searchParams}:{
     {history.length>0&&<details><summary>{en?'Previous recipe versions':'实做历史版本'}</summary><ul>
       {history.map(item=><li key={item.id}><a href={'/'+locale+base+'?version='+item.id}>{en?'Version ':'第 '}{item.seq}{en?'':' 版'}</a></li>)}
     </ul></details>}
-    <KitchenLinks locale={locale} actor={actor} reproductions={related} origin={origin} wish={wish} topics={topics}/>
+    <KitchenLinks locale={locale} actor={actor} workId={id} reproductions={related} origin={origin} wish={wish} topics={topics}/>
+    {(page>1||moreWishes)&&<nav aria-label={en?'Interest challenge pages':'意愿题分页'} className={styles.actions}>
+      {page>1&&<a href={wishPagePath(page-1)}>{en?'Previous challenges':'上一页意愿题'}</a>}
+      {moreWishes&&<a href={wishPagePath(page+1)}>{en?'More challenges':'更多意愿题'}</a>}
+    </nav>}
   </article></main><SiteFooter locale={locale}/></>;
 }

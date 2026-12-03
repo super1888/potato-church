@@ -108,11 +108,21 @@ node --import tsx scripts/shrine-sources.ts restore SOURCE_ID
 
 可从原题或已公开的土豆神荐菜选择「登记这个题目的实做」，指明复现细节或借梗改做的理由。来源页并列当前有展示权的实做，成品可返回所接版号。也可从原题的「不信除非端上来」投想看的菜、领取题目并交回自己的实做。已交回的版本同时出现在意愿题下。票数表达想看，领题记录作者本人参与的题目。S7 的回算可读取受限的 `kitchen_reproduction_evidence`，其中保留作者、原作、复做版本、引用理由、用量和步骤。
 
+**意愿题。** 来源当前页列出仍有展示权的旧版意愿题，题面链接返回固定版号，成品页可定位原题。每账号在同一作品下默认可创建 3 条，可用 `POTATO_WISHES_PER_WORK` 调整。限额累计跨版、已撤回和已处置的题，超限返回 `429 WISH_CREATION_LIMIT`。给已有题投票不计入限额。来源作者关闭接话后，已有可见题仍可投票，新建题、领题和交回暂停。只有创建者能直接撤回自己的题。题面经撤回、复核隐藏或失去来源版号展示权后显示占位，已有票和领题记录保留，未交回的领题暂停，已交回实做继续按各自的展示授权供给。没有作者记录的旧题保留原票和领题，可走举报和独立复核。 [意愿题与复核迁移](supabase/migrations/202612010021_kitchen_wish_review.sql)
+
 **本地上传与人工核对。** 在已发表的实做页选择单张 JPEG、PNG 或 WebP，输入上限 4 MiB、2,000 万像素、最长边 8192 像素。独立进程重编码为最长边不超过 1600 像素的 JPEG。先在作者私有预览查看脱敏副本。由上传者在授予展示或导出权限前检查画面中门牌、可识别人脸、证件和其他个人信息，并确认已有相应许可。发现问题时，由作者先裁掉这些区域或换图，再上传并检查。读者可从实做页举报违规内容。展示和进入票根需分别授权，使用「撤回成品照」可停止两个用途。发布文字与上传照片分开，成品照使用个人实做身份。
 
-**托管存储。** 应用 `0018`、`0019`、`0020` 后，在现有新加坡 Supabase 项目创建私有桶 `kitchen-photos`，或用 `POTATO_MEDIA_BUCKET` 指定该项目中的私有桶。桶内存脱敏 JPEG，PostgreSQL 保存对象键、版本和授权清单。把 `SUPABASE_STORAGE_SERVICE_KEY`（服务端 `service_role` JWT）放进 Node 托管环境的密钥设置。保留浏览器角色的存储隔离，客户端经同源 `/api/v1/media` 上传和取图。应用上传前会核对桶的私有状态。本地运行器在各自数据目录使用 `media` 私有文件夹。成品照独立于票根的 7 天保留期。含照片的 PNG 票根沿用 S5 的配额与保留期。[私有媒体迁移](supabase/migrations/202612010020_private_recipe_media.sql)
+**上传配额。** `POTATO_PHOTOS_PER_VERSION` 默认允许同一实做版保留 6 张成品照，在途上传暂占槽位。版本满时返回 `409 PHOTO_VERSION_LIMIT`。历史版本已存在的成品照计入其版本上限。每账号的 `POTATO_PHOTO_DAILY_ATTEMPTS` 默认为每 UTC 日 30 次，自 `0022` 开始记账。通过会话与实做归属检查的请求，包含超字节、解码、槽位或存储失败，都计入当天的尝试。可识别的同键回执重放复用已有记录，过期接管算一次新尝试。用完后返回 `429 PHOTO_DAILY_LIMIT`、UTC 午夜的 `resetAt` 与 `Retry-After`，页面显示按浏览器时区换算的时间。三项厨房配额均使用正整数。
 
-**维护与验收。** 同一个受 `CRON_SECRET` 保护的每日维护入口也清除废弃的照片处理中间结果。账号删除时，维护者先登记 `recipe_media` 中该账号的 `object_key`，关闭相关展示和导出，删除私有桶内对应的 `<object_key>.jpg`，核对对象移除后再处理数据库的级联删除。测试拍摄与真正的托管桶、CDN 回源、地区网络条件分别验收。[S6 回归记录](docs/03-development/s6-record.md)
+**托管存储。** 在维护窗口停新上传并排空在途处理，顺序应用 `0018` 至 `0022`，再启用新版应用。使用现有新加坡 Supabase 项目的私有桶 `kitchen-photos`，或用 `POTATO_MEDIA_BUCKET` 指定该项目中的私有桶。桶内存脱敏 JPEG，PostgreSQL 保存对象键、版本和授权清单。把 `SUPABASE_STORAGE_SERVICE_KEY`（服务端 `service_role` JWT）放进 Node 托管环境的密钥设置。客户端经同源 `/api/v1/media` 上传和取图，应用上传前会核对桶的私有状态。本地运行器在各自数据目录使用 `media` 私有文件夹。含照片的 PNG 票根沿用 S5 的配额与 7 天保留期。 [私有媒体迁移](supabase/migrations/202612010020_private_recipe_media.sql)
+
+**照片撤回与清理。** 撤回单张照片或整件实做时先提交停供状态和待删键，再尝试删除私有文件。失败的键留在 `recipe_media_deletions` 供重试。改版立即停供旧版照片的公开地址及其票根，旧版照片从被取代起保留 30 天作者私有预览，之后停供并进入清理。升级时已有的历史照片从迁移时起算 30 天，已撤回的照片立即待删。每日维护入口分批清理超期旧照、废弃中间结果和已排队的对象。维护者可通过下面的受保护入口补跑，直到对应的待删键移除。处理中断的对象留两分钟让在途写入结束，定时任务遇到暂时无法删除的对象会保留记录。 [照片清理迁移](supabase/migrations/202612010022_recipe_media_lifecycle.sql)
+
+```sh
+curl --fail-with-body --header "Authorization: Bearer $CRON_SECRET" "$APP_ORIGIN/api/v1/maintenance/exports"
+```
+
+**处理账号或作品删除。** 按权利申请确认删除范围后，维护者记录相关照片的 `object_key` 用于结案核验，再按已有外键顺序删除待处理的业务数据。删除版本、使用对象、上传意图或账号而触发照片行级联时，数据库在同一事务登记对象键。确认 `recipe_media` 已清除相应行，通过受保护入口处理待删键，然后核验队列记录和私有桶中的 `<object_key>.jpg` 均已移除再结案。本地使用相同的队列和文件适配。 [S6 回归记录](docs/03-development/s6-record.md)
 
 ## 编辑处置与独立复核
 
@@ -129,7 +139,10 @@ node --import tsx scripts/editorial.ts queue
 
 `queue` 供指定维护者查看待复核提议和举报。部署负责人用受限数据库管理连接在 `editorial_reviewers(account_id,available)` 登记真实获授权的复核人，在 `editorial_conflicts(reviewer_id,author_id)` 维护已知利益关系。单独配置复核人的维护端 `POTATO_EDITOR_ID`。本地默认馆员可提出申请；初始复核名单为空。测试使用临时身份演练授权、回避与恢复。
 
+意愿题举报在 `queue` 中带有题目 ID、题面和所接版号。维护者用举报回执的 `REPORT_ID` 提议隐藏题面。通过后只隐藏该题，来源作品和有独立展示权的成品继续可读。题目创建者、举报者等相关人员参与回避检查，裁决保存在同一复核队列。
+
 ```sh
+node --import tsx scripts/editorial.ts wish-takedown REPORT_ID INTENT_UUID "说明题面涉及的内容规则"
 node --import tsx scripts/editorial.ts resolve CASE_ID approved INTENT_UUID
 node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
 ```
@@ -146,7 +159,7 @@ node --import tsx scripts/editorial.ts resolve CASE_ID dismissed INTENT_UUID
 
 S5 Web 角色对 `ticket_exports`、`ticket_export_pages` 需 `SELECT, INSERT`，并需分页的列级 `UPDATE(png)` 以清除到期或失权的像素。对 `ticket_export_attempt_days` 需 `SELECT, INSERT, UPDATE`。清理命令的维护连接需读取到期时间及相应分页，并更新 `png` 列。两种连接均需对应 RLS 策略或上述角色能力。Web 角色对 `public.lock_ticket_fact_sources(uuid,uuid[])` 需 `EXECUTE`，对权威来源表需 `SELECT`。
 
-S6 Web 角色需读写 `kitchen_wishes`、`kitchen_votes`、`kitchen_claims`、`recipe_media`、`recipe_media_grants`，包括清理任务删除已废弃的照片记录。边和不可变版本沿用站内已有写入权限。S7 的受限证据读取角色按需获 `SELECT` 和对应底层表访问权。私有桶的对象读写只在 Node 服务端处理。
+S6 Web 角色需读写 `kitchen_wishes`、`kitchen_votes`、`kitchen_claims`、`recipe_media`、`recipe_media_grants`。上传需要 `recipe_media_attempt_days` 的 `SELECT, INSERT, UPDATE`。撤回和清理需要 `recipe_media_deletions` 的 `SELECT, INSERT, UPDATE, DELETE`，清理还需删除已废弃的照片行。处理账号或作品删除的维护连接需有触发器写入待删表的权限。编辑连接需可读取、处理意愿题举报和题目状态，并获 `request_kitchen_wish_review` 的 `EXECUTE`。编辑撤展实做时同样需要相应照片状态与待删表的写入权限。边和不可变版本沿用站内已有写入权限。S7 的受限证据读取角色按需获 `SELECT` 和对应底层表访问权。私有桶的对象读写只在 Node 服务端处理。
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 

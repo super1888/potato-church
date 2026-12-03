@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import {pool,validId} from './db';
-import {getReferencedVersion} from './community-read';
+import {getReferencedVersions} from './community-read';
 import {getShrineByWork} from './shrine';
 
 type Reader=Pick<PoolClient,'query'>;
@@ -8,22 +8,28 @@ export type ReproductionKind='reproduction'|'adaptation';
 export type KitchenSource={workId:string;versionId:string;title:string;credit:string;isAi:boolean;revised:boolean;closed:boolean};
 
 export async function kitchenSource(db:Reader,workId:string,versionId:string):Promise<KitchenSource|null> {
-  if(!validId(workId)||!validId(versionId)) return null;
+  return (await kitchenSources(db,workId,[versionId]))[0]??null;
+}
+
+export async function kitchenSources(db:Reader,workId:string,versionIds:string[]):Promise<KitchenSource[]> {
+  if(!validId(workId)||!versionIds.length||!versionIds.every(validId)) return [];
   const {rows:[host]}=await db.query<{kind:string;current:string;closed:boolean}>(`select u.kind,w.current_version_id as current,
     coalesce(s.chain_closed,false) as closed from public.works w join public.use_objects u on u.host_work_id=w.id
     left join public.interaction_settings s on s.work_id=w.id where w.id=$1 and w.state='published'
     and (u.kind='shrine' or exists (select 1 from public.sentence_grants g where g.use_object_id=u.id
       and g.sentence_version_id=w.current_version_id and g.purpose='display' and g.state='granted'))`,[workId]);
-  if(!host) return null;
+  if(!host) return [];
   if(host.kind==='shrine') {
-    const part=(await getShrineByWork(workId,db))?.parts.find(p=>p.versionId===versionId&&p.isAi&&p.mode==='recipe'&&p.recipe);
-    return part?{workId,versionId,title:part.recipe!.name,credit:part.credit,isAi:true,revised:false,closed:host.closed}:null;
+    const requested=new Set(versionIds.map(versionId=>versionId.toLowerCase()));
+    return ((await getShrineByWork(workId,db))?.parts??[]).flatMap(part=>
+      requested.has(part.versionId)&&part.isAi&&part.mode==='recipe'&&part.recipe
+        ? [{workId,versionId:part.versionId,title:part.recipe.name,credit:part.credit,isAi:true,revised:false,closed:host.closed}]:[]);
   }
-  if(host.kind!=='single') return null;
-  const line=await getReferencedVersion(workId,versionId,db);
-  if(line?.state!=='available'||!line.text||!line.credit) return null;
-  return {workId,versionId,title:line.text,credit:line.credit,isAi:false,
-    revised:host.current!==(line.sourceVersionId??versionId),closed:host.closed};
+  if(host.kind!=='single') return [];
+  return (await getReferencedVersions(workId,versionIds,db)).flatMap(line=>
+    line.state==='available'&&line.text&&line.credit
+      ? [{workId,versionId:line.versionId,title:line.text,credit:line.credit,isAi:false,
+        revised:host.current!==(line.sourceVersionId??line.versionId),closed:host.closed}]:[]);
 }
 
 const liveRecipe=`from public.works w join public.use_objects u on u.host_work_id=w.id and u.kind='single'
@@ -90,38 +96,60 @@ export async function readRecipeOrigin(workId:string,versionId:string) {
   return source?{state:'available' as const,source,kind:edge.kind,detail:edge.detail}:{state:'withdrawn' as const};
 }
 
-export type KitchenWish={id:string;dish:string;votes:number;voted:boolean;claimId:string|null;fulfilled:boolean;
-  recipes:{workId:string;title:string;credit:string}[]};
-export async function readKitchenWishes(source:KitchenSource,actor:string|null) {
-  return (await pool().query<KitchenWish>(`select q.id,q.dish,count(v.account_id)::int as votes,
+type WishRecipes={id:string;recipes:{workId:string;title:string;credit:string}[]};
+type WishDetails={dish:string;votes:number;voted:boolean;claimId:string|null;fulfilled:boolean;canWithdraw:boolean;
+  versionId:string;versionNumber:number};
+export type KitchenWish=WishRecipes & ({state:'withdrawn'} | WishDetails & {state:'available'});
+export const kitchenWishPageSize=50;
+
+export async function readKitchenWishes(workId:string,actor:string|null,
+  {versionId,focusId,page=1}:{versionId?:string;focusId?:string;page?:number}={}) {
+  const db=pool();
+  const {rows}=await db.query<WishRecipes & WishDetails & {active:boolean}>(`select q.id,q.dish,
+    q.source_version_id as "versionId",s.seq as "versionNumber",q.state='active' as active,
+    coalesce(q.creator_id=$3,false) as "canWithdraw",count(v.account_id)::int as votes,
     coalesce(bool_or(v.account_id=$3),false) as voted,c.id as "claimId",c.recipe_work_id is not null as fulfilled,
     coalesce((select jsonb_agg(to_jsonb(submitted)) from (
       select w.id as "workId",v.body#>>'{recipe,name}' as title,v.credit ${liveRecipe}
       join public.kitchen_claims done on done.recipe_work_id=w.id and done.wish_id=q.id
       where w.state='published' order by w.published_at desc,w.id desc limit 30
     ) submitted),'[]'::jsonb) as recipes
-    from public.kitchen_wishes q left join public.kitchen_votes v on v.wish_id=q.id
+    from public.kitchen_wishes q join public.content_versions s on s.id=q.source_version_id
+    left join public.kitchen_votes v on v.wish_id=q.id
     left join public.kitchen_claims c on c.wish_id=q.id and c.account_id=$3
-    where q.source_work_id=$1 and q.source_version_id=$2 group by q.id,c.id order by votes desc,q.id limit 50`,
-    [source.workId,source.versionId,actor])).rows;
+    where q.source_work_id=$1 and ($2::uuid is null or q.source_version_id=$2)
+    group by q.id,c.id,s.seq order by (q.id=$4) desc nulls last,active desc,votes desc,q.id limit $5 offset $6`,
+    [workId,versionId??null,actor,focusId??null,kitchenWishPageSize+1,(page-1)*kitchenWishPageSize]);
+  const hasMore=rows.length>kitchenWishPageSize;
+  const listed=rows.slice(0,kitchenWishPageSize);
+  const openVersions=[...new Set(listed.filter(row=>row.active).map(row=>row.versionId))];
+  const visible=new Set((await kitchenSources(db,workId,openVersions)).map(source=>source.versionId));
+  const wishes=listed.map(({active,...row}):KitchenWish=>active&&visible.has(row.versionId)
+    ? {...row,state:'available'}:{id:row.id,recipes:row.recipes,state:'withdrawn'});
+  return {wishes,hasMore};
 }
 
 export async function readClaim(actor:string,id:string,db:Reader=pool()) {
   if(!validId(id)) return null;
-  const {rows:[row]}=await db.query<{id:string;wishId:string;workId:string;versionId:string;dish:string;fulfilledWorkId:string|null}>(`
-    select c.id,q.id as "wishId",q.source_work_id as "workId",q.source_version_id as "versionId",q.dish,c.recipe_work_id as "fulfilledWorkId"
+  const {rows:[row]}=await db.query<{id:string;wishId:string;workId:string;versionId:string;dish:string;active:boolean;fulfilledWorkId:string|null}>(`
+    select c.id,q.id as "wishId",q.source_work_id as "workId",q.source_version_id as "versionId",q.dish,
+      q.state='active' as active,c.recipe_work_id as "fulfilledWorkId"
     from public.kitchen_claims c join public.kitchen_wishes q on q.id=c.wish_id where c.id=$1 and c.account_id=$2`,[id,actor]);
   if(!row) return null;
-  const source=await kitchenSource(db,row.workId,row.versionId);
-  return source?{...row,source}:null;
+  const {active,dish,workId,versionId,...ids}=row;
+  const source=active?await kitchenSource(db,workId,versionId):null;
+  return source?{...ids,workId,versionId,dish,source,state:'available' as const}:{...ids,state:'withdrawn' as const};
 }
 
 export async function readRecipeWish(workId:string) {
-  const {rows:[wish]}=await pool().query<{id:string;dish:string;workId:string;versionId:string}>(`select q.id,q.dish,q.source_work_id as "workId",
+  const {rows:[wish]}=await pool().query<{id:string;dish:string;workId:string;versionId:string;active:boolean}>(`select q.id,q.dish,
+    q.state='active' as active,q.source_work_id as "workId",
     q.source_version_id as "versionId" from public.kitchen_claims c join public.kitchen_wishes q on q.id=c.wish_id
     where c.recipe_work_id=$1`,[workId]);
-  if(!wish||!await kitchenSource(pool(),wish.workId,wish.versionId)) return null;
-  return wish;
+  if(!wish) return null;
+  const {active,...topic}=wish;
+  return active&&await kitchenSource(pool(),topic.workId,topic.versionId)
+    ? {...topic,state:'available' as const}:{id:topic.id,state:'withdrawn' as const};
 }
 
 export async function readRecipeVersions(workId:string) {

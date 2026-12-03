@@ -3,7 +3,7 @@ import {useRef, useState} from 'react';
 
 export type Locale = 'zh'|'en';
 export type WriteData = {id?:string; workId?:string; sharePath?:string; useObjectId?:string; cardWorkId?:string};
-export type WriteFailure={code?:string;fields?:Record<string,unknown>};
+export type WriteFailure={code?:string;fields?:Record<string,unknown>;resetAt?:string};
 export function useCommunityWrite(locale:Locale, actor:string, describe?:(failure:WriteFailure)=>string|undefined) {
   const en=locale==='en';
   const pending=useRef<{signature:string;key:string;file?:File}>({signature:'',key:''});

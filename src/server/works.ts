@@ -279,11 +279,14 @@ function publicationFingerprint(body: Record<string, unknown>): unknown[] {
 
 export async function mutateWork(account: string, key: string | null, action: Action): Promise<WorkOutcome> {
   if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key)) throw new WorkError(400, 'INVALID_INTENT_KEY');
+  let recipe=false;
   if (action.kind === 'withdraw') {
     if (!validId(action.id)) throw new WorkError(404, 'NOT_FOUND');
-    const {rows:[target]} = await pool().query<{owned:boolean;kind:string|null;public_duo:boolean}>(`
-      select w.owner_id=$2 as owned, u.kind, w.state='published' and p.use_object_id is not null as public_duo
+    const {rows:[target]} = await pool().query<{owned:boolean;kind:string|null;public_duo:boolean;recipe:boolean}>(`
+      select w.owner_id=$2 as owned,u.kind,w.state='published' and p.use_object_id is not null as public_duo,
+        coalesce(v.stamp_code='personal_recipe',false) as recipe
       from public.works w left join public.use_objects u on u.host_work_id=w.id
+      left join public.content_versions v on v.id=w.current_version_id
       left join public.publications p on u.kind='duo' and p.use_object_id=u.id
       where w.id=$1`, [action.id, account]);
     if (!target?.owned) {
@@ -291,15 +294,21 @@ export async function mutateWork(account: string, key: string | null, action: Ac
           (target?.kind==='shrine' && await getShrineByWork(action.id))) throw new WorkError(403, 'OWNER_REQUIRED');
       throw new WorkError(404, 'NOT_FOUND');
     }
+    recipe=target.recipe;
   }
   // Canonicalize only representation. Validate required fields after a matching intent has been resolved.
   const digest = action.kind==='publish'&&action.body.kind==='personal_recipe'
     ? (await import('./s2-intents')).intentDigest('publish_recipe',action.body)
     : signature(JSON.stringify(action.kind==='withdraw'?['withdraw',action.id,action.revision]:publicationFingerprint(action.body)));
-  return executeIntent(account, key, action.kind, digest, async client => ({
+  const result=await executeIntent(account, key, action.kind, digest, async client => ({
     status: action.kind === 'publish' ? 201 : 200,
     workId: await applyAction(client, account, action),
   }));
+  if(action.kind==='withdraw'&&recipe&&result.status===200) {
+    const {deleteQueuedPhotos}=await import('./photos');
+    await deleteQueuedPhotos({workId:action.id}).catch(()=>{console.error('Could not drain withdrawn recipe photos.');});
+  }
+  return result;
 }
 
 type IntentEffect = {status:200|201; workId?:string; ref?: {id:string; [field:string]:unknown}};
@@ -319,19 +328,20 @@ export async function lockExportQuota(db:PoolClient,account:string) {
   await db.query("select pg_advisory_xact_lock(hashtextextended('ticket-export:' || $1::uuid::text, 0))",[account]);
 }
 
-export async function claimIntent(account:string,key:string|null,operation:string,digest:string,leaseSeconds=10):Promise<{claim:Intent}|{receipt:Intent}> {
+export async function claimIntent(account:string,key:string|null,operation:string,digest:string,leaseSeconds=10,
+  db:Pick<PoolClient,'query'>=pool()):Promise<{claim:Intent}|{receipt:Intent}> {
   requireIntentKey(key);
   const identity = [account, operation, key];
-  const inserted = await pool().query<Intent>(`
+  const inserted = await db.query<Intent>(`
     insert into public.operation_intents(account_id,operation,intent_key,digest,lease_until)
     values ($1,$2,$3,$4,clock_timestamp()+$5::integer*interval '1 second')
     on conflict (account_id,operation,intent_key) do nothing returning *`, [...identity,digest,leaseSeconds]);
   let claim = inserted.rows[0];
   if (!claim) {
-    const previous=await intentByKey(pool(),account,operation,key,digest);
+    const previous=await intentByKey(db,account,operation,key,digest);
     if(!previous) throw new WorkError(404,'NOT_FOUND');
     if (previous.state !== 'pending') return {receipt:previous};
-    const takeover = await pool().query<Intent>(`with idle as (
+    const takeover = await db.query<Intent>(`with idle as (
       select id from public.operation_intents where id=$1 and state='pending' and lease_until<=clock_timestamp()
       for update skip locked
     ) update public.operation_intents i set execution_generation=i.execution_generation+1,
