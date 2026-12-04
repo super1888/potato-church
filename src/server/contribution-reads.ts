@@ -78,7 +78,8 @@ export async function readMyContributions(actor:string) {
       left join lateral (
         select coalesce(a.reason,r.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews r
         left join public.contribution_review_actions a on a.case_id=r.id
-        where r.contribution_id=c.increment_id and r.kind<>'qualification' and r.coalesced_into is null
+          and (a.target_id is null or (a.target_ledger='base' and a.target_id=c.increment_id))
+        where (r.contribution_id=c.increment_id or a.target_ledger='base') and r.kind<>'qualification' and r.coalesced_into is null
         order by (r.closed_at is null) desc,r.created_at desc,a.created_at desc limit 1
       ) review on true
       where c.contributor_id=$1 order by w.published_at desc nulls first,c.increment_id`,[actor]);
@@ -104,7 +105,8 @@ export async function readMyContributions(actor:string) {
       left join lateral (
         select coalesce(a.reason,q.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews q
         left join public.contribution_review_actions a on a.case_id=q.id
-        where q.work_id=w.id and q.kind<>'qualification' and q.coalesced_into is null
+          and (a.target_id is null or (a.target_ledger='representative' and a.target_id=w.id))
+        where (q.work_id=w.id or a.target_ledger='representative') and q.kind<>'qualification' and q.coalesced_into is null
         order by (q.closed_at is null) desc,q.created_at desc,a.created_at desc limit 1
       ) review on true
       where r.contributor_id=$1 order by r.state,w.id`,[actor]);
@@ -114,7 +116,9 @@ export async function readMyContributions(actor:string) {
         case when visibility.visible then w.id end as "workId",case when visibility.visible then v.id end as "versionId",
         case when visibility.visible then v.credit end as author,
         case when visibility.visible then coalesce(v.body->>'conclusion',v.body->>'text',v.body#>>'{recipe,name}',v.body#>>'{fact,title}') end as title,
-        exists(select 1 from public.contribution_reviews q where q.evidence_id=e.id and q.kind<>'qualification' and q.closed_at is null) as disputed,
+        exists(select 1 from public.contribution_reviews q where q.closed_at is null and
+          ((q.evidence_id=e.id and q.kind<>'qualification') or (q.kind='work_report' and
+            (q.work_id=e.source_work_id or public.s7_canonical(q.work_id)=origin.id)))) as disputed,
         review.reason as "reviewReason",review.verdict as "reviewVerdict"
       from public.contribution_evidence e join public.works origin on origin.id=public.s7_canonical(e.canonical_work_id)
       join public.works w on w.id=e.source_work_id join public.content_versions v on v.id=e.source_version_id
@@ -127,7 +131,8 @@ export async function readMyContributions(actor:string) {
       left join lateral (
         select coalesce(a.reason,q.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews q
         left join public.contribution_review_actions a on a.case_id=q.id
-        where q.evidence_id=e.id and q.kind<>'qualification' and q.coalesced_into is null
+          and (a.target_id is null or (a.target_ledger='evidence' and a.target_id=e.id))
+        where (q.evidence_id=e.id or a.target_ledger='evidence') and q.kind<>'qualification' and q.coalesced_into is null
         order by (q.closed_at is null) desc,q.created_at desc,a.created_at desc limit 1
       ) review on true
       where origin.owner_id=$1 order by e.id`,[actor]);
@@ -192,10 +197,13 @@ export async function submitCuration(actor:string,key:string,proposal:string) {
   } finally {db.release();}
 }
 
+export type WorkReviewItem={ledger:'base'|'representative'|'evidence';id:string;workId:string;versionId:string;
+  sourceKind:string|null;state:string;title:string|null;credit:string;reason:string};
 type CaseDetails={
   id:string;kind:string;workId:string;versionId:string;evidenceKind:string|null;target:'base'|'representative'|'evidence';
   reason:string;title:string|null;text:string|null;credit:string;fact:LocalFact|null;recipe:PersonalRecipe|null;holdReason:string|null;
   originalVersionId:string|null;originalText:string|null;referenceReason:string|null;
+  workItems:WorkReviewItem[]|null;
 };
 export async function readReviewQueue(actor:string,id?:string) {
   const roles=await rankRoles(actor);
@@ -206,7 +214,8 @@ export async function readReviewQueue(actor:string,id?:string) {
     coalesce(v.body->>'conclusion',v.body->>'text',v.body#>>'{fact,claim}') as text,
     v.body->'fact' as fact,v.body->'recipe' as recipe,hold.reason as "holdReason",
     original.id as "originalVersionId",coalesce(original.body->>'conclusion',original.body->>'text',original.body#>>'{fact,claim}',
-      original.body#>>'{recipe,name}') as "originalText",edge.detail as "referenceReason"
+      original.body#>>'{recipe,name}') as "originalText",edge.detail as "referenceReason",
+    case when r.kind='work_report' then coalesce(items.targets,'[]') end as "workItems"
     from public.contribution_reviews r join public.content_versions v on v.id=r.version_id
     left join public.contribution_evidence e on e.id=r.evidence_id
     left join lateral (
@@ -218,6 +227,13 @@ export async function readReviewQueue(actor:string,id?:string) {
     left join lateral (
       select reason from public.contribution_review_actions where case_id=r.id and verdict='suspended' order by created_at desc,id limit 1
     ) hold on true
+    left join lateral (
+      select jsonb_agg(jsonb_build_object('ledger',i.ledger,'id',i.item_id,'workId',proof.work_id,'versionId',proof.id,
+        'state',i.state,'sourceKind',i.source_kind,'reason',i.reason,'credit',proof.credit,
+        'title',coalesce(proof.body->>'conclusion',proof.body->>'text',proof.body#>>'{fact,title}',proof.body#>>'{recipe,name}'))
+        order by i.ledger,i.item_id) as targets
+      from public.s7_work_review_items($1,r.id) i join public.content_versions proof on proof.id=i.version_id
+    ) items on r.kind='work_report'
     where r.closed_at is null and ($2::uuid is null or r.id=$2) and public.s7_can_review($1,r.id,r.kind<>'qualification')
     order by r.created_at,r.id limit 30`,[actor,id??null]);
   if(id&&!cases.length) throw new WorkError(404,'CASE_NOT_FOUND');

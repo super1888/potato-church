@@ -16,11 +16,13 @@ const statusText:Record<string,[string,string]>={
   pending:['待核定','Awaiting qualification'],counted:['已计入','Counted'],withdrawn:['已撤销','Revoked'],
   merged:['已合并','Merged'],disputed:['争议待处理','Disputed'],suspended:['暂挂','Pending review'],
   approved:['已核定','Approved'],dismissed:['已驳回','Dismissed'],revoked:['已撤销','Revoked'],restored:['已恢复','Restored'],
+  closed:['已结案','Closed'],
 };
 const reasonText:Record<string,[string,string]>={
   QUALIFICATION_PENDING:['需要有权编辑核定该项增量。','An editor must qualify this contribution.'],
   HISTORICAL_EVIDENCE_INCOMPLETE:['历史版本的用量或步骤证据不足。','The historical version lacks verified amounts or steps.'],
   HISTORICAL_REVIEW_REQUIRED:['历史证据缺少可追溯的核定决定。','The historical evidence has no traceable approval.'],
+  AWAITING_BASE_QUALIFICATION:['代表作证据已核定，等待原作基础项核定后计入。','Evidence has been approved. The award will count once the original base contribution qualifies.'],
 };
 
 export default async function Passport({params,searchParams}:{

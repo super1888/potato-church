@@ -106,7 +106,7 @@ test('keyboard field-note submission, source qualification, passport privacy and
   } finally {await Promise.all([editors.close(),reviewers.close()]);}
 });
 
-test('ordinary report receipts reuse disputes at the daily cap and an independent reviewer can close matching reports by keyboard',async({page,browser,watchContext})=>{
+test('ordinary report receipts survive the cap and work cases allow keyboard item decisions and grouped closure',async({page,browser,watchContext})=>{
   const readers=await browser.newContext({baseURL:origin});
   const reviewers=await browser.newContext({baseURL:origin,reducedMotion:'reduce',viewport:{width:320,height:800}});
   watchContext(readers);watchContext(reviewers);
@@ -133,17 +133,33 @@ test('ordinary report receipts reuse disputes at the daily cap and an independen
     const retry=await write(reader.request,'/reports',{workId,reason:'换了理由，复用原案件。'});
     expect(retry.status()).toBe(201);
     expect((await retry.json()).data.disputeIds).toEqual(other.data.disputeIds);
-    const limited=await write(reader.request,'/reports',{workId:await publish(10),reason:'今日的第十一件。'});
-    expect(limited.status()).toBe(429);
-    const failure=await limited.json();
-    expect(failure.error).toMatchObject({code:'CONTRIBUTION_DISPUTE_LIMIT',resetAt:expect.stringMatching(/T00:00:00\.000Z$/)});
+    const lastWork=await publish(10);
+    await reader.goto('/zh/works/'+lastWork);
+    await reader.getByText('举报此作品',{exact:true}).press('Enter');
+    await reader.getByRole('textbox',{name:'举报原因'}).fill('今日的第十一件。');
+    const [limited]=await Promise.all([reader.waitForResponse(r=>r.url().endsWith('/api/v1/reports')),
+      reader.getByRole('button',{name:'提交举报'}).press('Enter')]);
+    expect(limited.status()).toBe(201);
+    const receipt=await limited.json();
+    expect(receipt.data).toMatchObject({disputeSkipped:'quota',disputeResetAt:expect.stringMatching(/T00:00:00\.000Z$/)});
+    await expect(reader.getByRole('status').filter({hasText:'本次未开启账本复核'})).toBeVisible();
+    expect((await query('select 1 from public.reports where id=$1 and work_id=$2',[receipt.data.id,lastWork])).rowCount).toBe(1);
 
     await reviewer.goto('/zh/contribution-reviews');
     const panel=reviewer.getByRole('article').filter({has:reviewer.getByText('提请理由 · 作者的作品举报理由。',{exact:true})}).last();
+    const decisionPath='/'+lead.data.disputeIds[0]+'/decisions';
+    const scope=panel.getByRole('combobox',{name:'裁决范围'});
+    await scope.selectOption({label:'基础项 · 合成的作品 0'});
+    await panel.getByRole('textbox',{name:'裁决理由'}).fill('这项基础贡献的原始记录完整。');
+    const [itemDecision]=await Promise.all([reviewer.waitForResponse(response=>response.url().endsWith(decisionPath)),
+      panel.getByRole('button',{name:'提交裁决'}).press('Enter')]);
+    expect(itemDecision.status(),await itemDecision.text()).toBe(200);
+    await expect(panel.getByRole('status')).toHaveText('本项裁决已记录，作品争议仍待结案。');
+    await scope.selectOption('');
     await panel.getByRole('checkbox',{name:'一并结清我有权裁决的该项其他举报。'}).press('Space');
     await panel.getByRole('textbox',{name:'裁决理由'}).fill('两条举报所指的同一账本项已经复核。');
     await fitsViewport(reviewer);
-    const [decision]=await Promise.all([reviewer.waitForResponse(response=>response.url().endsWith('/'+lead.data.disputeIds[0]+'/decisions')),
+    const [decision]=await Promise.all([reviewer.waitForResponse(response=>response.url().endsWith(decisionPath)),
       panel.getByRole('button',{name:'提交裁决'}).press('Enter')]);
     expect(decision.status(),await decision.text()).toBe(200);
     expect((await decision.json()).data.relatedClosed).toBe(1);

@@ -237,6 +237,7 @@ test('0022 upgrades without changing rank evidence, feature decisions or kitchen
     await apply('202612010023');
     await apply('202612010024');
     await apply('202612010025');
+    await apply('202612010026');
     assert.deepEqual(await snapshot(),before);
     await db.query('select * from public.s7_backfill_batch(100)');
     assert.deepEqual(await snapshot(),before);
@@ -254,6 +255,60 @@ test('0022 upgrades without changing rank evidence, feature decisions or kitchen
         'public.resolve_s2_editorial(uuid,uuid,text,text,uuid,boolean)','execute') as allowed`,[role]);
       assert.equal(permission.allowed,false);
     }
+  }));
+
+test('0025 to 0026 keeps old remake evidence and puts a premature representative award back to awaiting base qualification',()=>
+  withHistoricalDatabase('202612010025',async(db,apply)=>{
+    const [author,cook,editor]=Array.from({length:3},()=>randomUUID());
+    for(const account of [author,cook,editor]) {
+      await db.query('insert into auth.users(id,email) values($1,$2)',[account,account+'@test.invalid']);
+      await db.query('insert into public.accounts(id) values($1)',[account]);
+    }
+    await db.query('insert into public.contribution_editors(account_id) values($1)',[editor]);
+    async function publishRecipe(account:string) {
+      const [work,object,version]=Array.from({length:3},()=>randomUUID());
+      await db.query('insert into public.works(id,owner_id) values($1,$2)',[work,account]);
+      await db.query("insert into public.use_objects(id,host_work_id,owner_id,kind) values($1,$2,$3,'single')",[object,work,account]);
+      await db.query(`insert into public.content_versions(id,work_id,seq,author_id,locale,stamp_code,credit,body)
+        values($1,$2,1,$3,'zh','personal_recipe','实做者',$4)`,[version,work,account,{
+        recipe:{name:'升级样本实做',ingredients:['山芋 两枚'],ingredientAmounts:[{name:'山芋',amount:'两枚'}],
+          steps:['蒸软。'],servings:2,minutes:20,result:'已做成。'},
+      }]);
+      await db.query('insert into public.work_parts(container_version_id,position,sentence_version_id) values($1,1,$1)',[version]);
+      await db.query(`insert into public.sentence_grants(speaker_id,sentence_version_id,use_object_id,purpose,state)
+        values($1,$2,$3,'display','granted')`,[account,version,object]);
+      await db.query("update public.works set current_version_id=$2,state='published',revision=1,published_at=statement_timestamp() where id=$1",[work,version]);
+      return {work,version};
+    }
+    const original=await publishRecipe(author),related=await publishRecipe(cook);
+    const {rows:[edge]}=await db.query(`insert into public.reference_edges(from_version_id,to_version_id,kind,detail,author_id)
+      values($1,$2,'reproduction','已有的复做边',$3) returning id`,[related.version,original.version,cook]);
+    const {rows:[candidate]}=await db.query('select public.s7_candidate($1) as id',[original.version]);
+    const {rows:[evidence]}=await db.query(`insert into public.contribution_evidence(canonical_work_id,canonical_version_id,
+      source_kind,source_id,source_work_id,source_version_id,reference_id,reason) values($1,$2,'remake',$3,$3,$4,$5,'已登记复做') returning id`,
+      [original.work,original.version,related.work,related.version,edge.id]);
+    const {rows:[caseRow]}=await db.query(`insert into public.contribution_reviews(kind,work_id,version_id,evidence_id,requested_by,reason)
+      values('qualification',$1,$2,$3,$4,'升级前复做待核') returning id`,[original.work,related.version,evidence.id,editor]);
+    const resolve=(id:string)=>db.query("select public.resolve_s2_editorial($1,$2,'approved','核对有据增量',null,false)",[editor,id]);
+    await resolve(caseRow.id);
+    const snapshot=()=>db.query(`select to_jsonb(e) as evidence,to_jsonb(r) as raw from public.contribution_evidence e
+      join public.rank_evidence r on r.id=e.rank_evidence_id where e.id=$1`,[evidence.id]);
+    const before=(await snapshot()).rows;
+    const {rows:[old]}=await db.query('select points,representatives from public.contribution_standings where account_id=$1',[author]);
+    assert.deepEqual(old,{points:5,representatives:1});
+
+    await apply('202612010026');
+    assert.deepEqual((await snapshot()).rows,before);
+    assert.deepEqual((await db.query('select points,representatives from public.contribution_standings where account_id=$1',[author])).rows,
+      [{points:0,representatives:0}]);
+    assert.deepEqual((await db.query('select state,reason from public.representative_works where canonical_work_id=$1',[original.work])).rows,
+      [{state:'pending',reason:'AWAITING_BASE_QUALIFICATION'}]);
+    const {rows:[baseCase]}=await db.query(`insert into public.contribution_reviews(kind,work_id,version_id,contribution_id,requested_by,reason)
+      values('qualification',$1,$2,$3,$4,'补核原作基础项') returning id`,[original.work,original.version,candidate.id,editor]);
+    await resolve(baseCase.id);
+    assert.deepEqual((await db.query('select points,representatives from public.contribution_standings where account_id=$1',[author])).rows,
+      [{points:8,representatives:1}]);
+    assert.deepEqual((await snapshot()).rows,before);
   }));
 
 test('0024 to 0025 consolidates existing open duplicates and settles a prior independent takedown without rewriting rank evidence',() =>

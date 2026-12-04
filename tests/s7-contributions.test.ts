@@ -178,6 +178,32 @@ test('features across versions and reposts, parallel remakes and idempotent repl
   assert.equal((await workEvidence(work.id)).filter(e=>e.state==='counted').length,4);
 });
 
+for(const evidenceFirst of [true,false]) {
+  test(`a recipe reaches 8 points and one representative work when ${evidenceFirst?'evidence':'the base'} qualifies first`,async()=>{
+    const [writer,cook]=await Promise.all([newActor(),newActor()]);
+    const original=await publish(writer,recipe('基础与复做的次序样本'));
+    const response=await publish(cook,recipe('可核定的独立复做',relation(original)));
+    if(evidenceFirst) {
+      await approve(response.versionId,'remake');
+      const waiting=await readMyContributions(writer);
+      assert.deepEqual([waiting.standing.points,waiting.standing.representatives,waiting.base[0].state],[0,0,'pending']);
+      assert.deepEqual([waiting.representatives[0].state,waiting.representatives[0].reason],['pending','AWAITING_BASE_QUALIFICATION']);
+      assert.equal(waiting.evidence[0].state,'counted');
+      await approve(original.versionId);
+    } else {
+      await approve(original.versionId);
+      assert.deepEqual(await totals(writer),[3,0,1,false]);
+      await approve(response.versionId,'remake');
+    }
+    const settled=await readMyContributions(writer);
+    assert.deepEqual([settled.standing.points,settled.standing.representatives,settled.base[0].state],[8,1,'counted']);
+    assert.equal(settled.representatives[0].state,'counted');
+    assert.equal(settled.evidence.length,1);
+    assert.equal(settled.evidence[0].state,'counted');
+    assert.deepEqual(await totals(cook),[3,0,1,false]);
+  });
+}
+
 test('independent disputes freeze new awards, keep the last standing, and revoke only the last effective evidence',async t=>{
   const writer=await newActor(),cook=await newActor(),peer=await newActor(),publicReader=await newActor();
   const work=await publish(writer);
@@ -264,55 +290,131 @@ for(const hasRemake of [false,true]) {
   });
 }
 
-test('simultaneous direct and ordinary reports reuse one unfinished case for the same account and ledger item',async()=>{
+test('parallel submission reuses one case per work and one per directly reported ledger item',async()=>{
   const [writer,reader]=await Promise.all([newActor(),newActor()]);
   const work=await publish(writer);
   await approve(work.versionId);
   const id=(await readMyContributions(writer)).base[0].id;
-  const results=await Promise.all([
-    reportContribution(reader,randomUUID(),{contributionId:id,ledger:'base',reason:'一条直接举报。'}),
-    mutateCommunity(reader,randomUUID(),'report',work.id,{workId:work.id,reason:'从作品页提交。'}),
-    reportContribution(reader,randomUUID(),{contributionId:id,ledger:'base',reason:'换一个理由再次提交。'}),
-  ]);
-  assert.ok(results.every(outcome=>outcome.status===201));
-  assert.deepEqual(results[1].data?.disputeIds,[results[0].data?.id]);
-  assert.equal(results[2].data?.id,results[0].data?.id);
-  const {rows}=await pool().query(`select id from public.contribution_reviews where requested_by=$1 and ledger_item_id=$2 and closed_at is null`,[reader,id]);
-  assert.deepEqual(rows,[{id:results[0].data?.id}]);
+  const direct=(why:string)=>reportContribution(reader,randomUUID(),{contributionId:id,ledger:'base',reason:why});
+  const ordinary=(why:string)=>mutateCommunity(reader,randomUUID(),'report',work.id,{workId:work.id,reason:why});
+  const [a,b,c,d]=await Promise.all([direct('一条直接举报。'),ordinary('从作品页提交。'),
+    direct('换一个理由再次提交。'),ordinary('同一作品的另一份举报。')]);
+  assert.ok([a,b,c,d].every(outcome=>outcome.status===201));
+  assert.equal(c.data?.id,a.data?.id);
+  assert.deepEqual(b.data?.disputeIds,d.data?.disputeIds);
+  assert.notEqual(b.data?.disputeIds?.[0],a.data?.id);
+  const {rows}=await pool().query(`select id,ledger_kind from public.contribution_reviews
+    where requested_by=$1 and work_id=$2 and closed_at is null order by ledger_kind`,[reader,work.id]);
+  assert.deepEqual(rows,[{id:a.data?.id,ledger_kind:'base'},{id:b.data?.disputeIds?.[0],ledger_kind:'work'}]);
+  assert.equal((await pool().query('select id from public.reports where reporter_id=$1 and work_id=$2',[reader,work.id])).rowCount,2);
 });
 
-test('the UTC account dispute cap is shared by direct reports, appeals and automatic cases, with an atomic last slot and stable receipt',async()=>{
+test('all twelve ordinary reports are saved after the account has used ten work disputes',async()=>{
+  const reader=await newActor();
+  const results=[];
+  const workIds=[];
+  for(let i=0;i<12;i++) {
+    const work=await publish(await newActor(),fiction('单独作者的普通举报样本 '+i));
+    workIds.push(work.id);
+    results.push(await mutateCommunity(reader,randomUUID(),'report',work.id,{workId:work.id,reason:'请核对作品样本 '+i}));
+  }
+  assert.ok(results.every(outcome=>outcome.status===201));
+  assert.ok(results.slice(0,10).every(outcome=>outcome.data?.disputeIds?.length===1));
+  for(const outcome of results.slice(10)) {
+    assert.equal(outcome.data?.disputeIds,undefined);
+    assert.equal(outcome.data?.disputeSkipped,'quota');
+    assert.match(outcome.data?.disputeResetAt??'',/T00:00:00\.000Z$/);
+    assert.equal((await getOperation(reader,outcome.operationId)).result?.disputeSkipped,'quota');
+  }
+  assert.equal((await pool().query('select id from public.reports where reporter_id=$1 and work_id=any($2)',[reader,workIds])).rowCount,12);
+  assert.equal((await pool().query("select id from public.contribution_reviews where requested_by=$1 and kind='work_report'",[reader])).rowCount,10);
+});
+
+test('eleven approved remakes leave a work report openable and every ledger item separately actionable',async()=>{
   const [writer,reader]=await Promise.all([newActor(),newActor()]);
-  const fanout=await publish(writer);
-  await approve(fanout.versionId,'featured');
+  const original=await publish(writer,recipe('有十一份实做的原作'));
+  await approve(original.versionId);
+  for(let i=0;i<11;i++) {
+    const response=await publish(await newActor(),recipe('独立复做 '+i,relation(original)));
+    await approve(response.versionId,'remake');
+  }
+  assert.deepEqual(await totals(writer),[8,1,2,false]);
+  const options={workId:original.id,reason:'请复核作品和证据。'};
+  const reports=await Promise.all([mutateCommunity(reader,randomUUID(),'report',original.id,options),
+    mutateCommunity(reader,randomUUID(),'report',original.id,{...options,reason:'重复举报这件作品。'})]);
+  assert.ok(reports.every(outcome=>outcome.status===201));
+  assert.equal((await pool().query('select id from public.reports where reporter_id=$1 and work_id=$2',[reader,original.id])).rowCount,2);
+  assert.equal(reports[0].data?.disputeIds?.length,1);
+  assert.deepEqual(reports[0].data?.disputeIds,reports[1].data?.disputeIds);
+  const caseId=reports[0].data!.disputeIds![0];
+  const caseCount=async()=>(await pool().query('select id from public.contribution_reviews where requested_by=$1 and work_id=$2',[reader,original.id])).rowCount;
+  assert.equal(await caseCount(),1);
+  const items=(await readReviewQueue(reviewer,caseId)).cases[0].workItems!;
+  assert.equal(items.filter(item=>item.ledger==='evidence').length,11);
+  const evidence=items.find(item=>item.ledger==='evidence')!;
+  const representative=items.find(item=>item.ledger==='representative')!;
+  const base=items.find(item=>item.ledger==='base')!;
+  const decide=(item:{id:string;ledger:string},reason:string,actor=reviewer)=>decideContribution(actor,randomUUID(),caseId,
+    {item:{ledger:item.ledger,id:item.id},verdict:'revoked',reason});
+  const {rows:[cook]}=await pool().query('select owner_id from public.works where id=$1',[evidence.workId]);
+  await pool().query('insert into public.editorial_conflicts(reviewer_id,author_id) values($1,$2)',[reviewer,cook.owner_id]);
+  assert.equal((await decide(evidence,'尝试裁决涉及利益关联的依据。')).status,403);
+  assert.equal((await decideContribution(reviewer,randomUUID(),caseId,{verdict:'closed',reason:'尝试从整个案号解除冻结。'})).status,403);
+  await pool().query('delete from public.editorial_conflicts where reviewer_id=$1 and author_id=$2',[reviewer,cook.owner_id]);
+  assert.equal((await decide(base,'尝试以普通编辑身份裁决。',editor)).status,403);
+  assert.equal((await decide({...evidence,id:randomUUID()},'不在这件作品的证据范围。')).status,403);
+  assert.equal((await decide(evidence,'仅第一条复做依据失效。')).status,200);
+  assert.equal((await workEvidence(original.id)).filter(item=>item.state==='counted').length,10);
+  assert.deepEqual(await totals(writer),[8,1,2,false]);
+  assert.equal((await readMyContributions(writer)).evidence.find(item=>item.id===evidence.id)?.reviewReason,'仅第一条复做依据失效。');
+  assert.equal((await decide(representative,'剩余复做依据经逐项核对后撤销。')).status,200);
+  assert.deepEqual(await totals(writer),[3,0,1,false]);
+  assert.equal((await decide(base,'原作基础项经独立核对后撤销。')).status,200);
+  assert.deepEqual(await totals(writer),[0,0,0,false]);
+  assert.equal((await readReviewQueue(reviewer,caseId)).cases[0].id,caseId);
+  assert.equal(await caseCount(),1);
+  assert.equal((await decideContribution(reviewer,randomUUID(),caseId,{verdict:'closed',reason:'作品争议的各项裁决已记录。'})).status,200);
+  const {rows:actions}=await pool().query(`select target_ledger,target_id,verdict,reason from public.contribution_review_actions
+    where case_id=$1 order by created_at`,[caseId]);
+  assert.deepEqual(actions.map(action=>[action.target_ledger,action.target_id,action.verdict]),
+    [['evidence',evidence.id,'revoked'],['representative',representative.id,'revoked'],['base',base.id,'revoked'],[null,null,'closed']]);
+  assert.ok(actions.every(action=>action.reason.length>0));
+});
+
+test('only new disputes use the UTC cap and direct reports and appeals keep their 429 receipts',async()=>{
+  const [writer,reader]=await Promise.all([newActor(),newActor()]);
   const first=await publish(reader);
   await approve(first.versionId);
   const own=(await readMyContributions(reader)).base[0].id;
   const reportFromWork=(workId:string)=>mutateCommunity(reader,randomUUID(),'report',workId,{workId,reason:'请核对这项贡献。'});
   assert.equal((await appealContribution(reader,randomUUID(),own,{ledger:'base',reason:'请核对我的贡献。'})).status,201);
   for(let i=0;i<8;i++) assert.equal((await reportFromWork((await publish(writer)).id)).status,201);
-  const rejectedFanout=await reportFromWork(fanout.id);
-  assert.equal(rejectedFanout.code,'CONTRIBUTION_DISPUTE_LIMIT');
-  assert.equal((await pool().query('select id from public.reports where reporter_id=$1 and work_id=$2',[reader,fanout.id])).rowCount,0);
-  assert.equal((await pool().query('select id from public.contribution_reviews where requested_by=$1 and work_id=$2',[reader,fanout.id])).rowCount,0);
 
-  const [manual,automatic]=await Promise.all([publish(writer),publish(writer)]);
-  await approve(manual.versionId);
-  const base=(await readMyContributions(writer)).base.find(item=>item.workId===manual.id)!.id;
-  const request={contributionId:base,ledger:'base',reason:'第十案的并发争用。'};
-  const key=randomUUID();
-  const race=await Promise.all([reportContribution(reader,key,request),reportFromWork(automatic.id)]);
+  const works=await Promise.all([publish(writer),publish(writer)]);
+  await Promise.all(works.map(work=>approve(work.versionId)));
+  const {base}=await readMyContributions(writer);
+  const requests=works.map(work=>({contributionId:base.find(item=>item.workId===work.id)!.id,ledger:'base',reason:'第十案的并发争用。'}));
+  const keys=requests.map(()=>randomUUID());
+  const race=await Promise.all(requests.map((request,i)=>reportContribution(reader,keys[i],request)));
   assert.deepEqual(race.map(outcome=>outcome.status).sort(),[201,429]);
-  const limited=race.find(outcome=>outcome.status===429)!;
+  const refused=race.findIndex(outcome=>outcome.status===429);
+  const limited=race[refused];
   assert.equal(limited.code,'CONTRIBUTION_DISPUTE_LIMIT');
   assert.match(limited.resetAt??'',/T00:00:00\.000Z$/);
   assert.ok(Date.parse(limited.resetAt!)>Date.now());
   assert.equal((await getOperation(reader,limited.operationId)).resetAt,limited.resetAt);
-  assert.deepEqual(await reportContribution(reader,key,request),race[0]);
-  const {rows:[count]}=await pool().query("select count(*)::int as uses from public.contribution_reviews where requested_by=$1 and kind in ('report','appeal')",[reader]);
+  assert.deepEqual(await reportContribution(reader,keys[refused],requests[refused]),limited);
+  const accepted=1-refused;
+  assert.equal((await reportContribution(reader,randomUUID(),{...requests[accepted],reason:'有未结案时仍可复用。'})).data?.id,race[accepted].data?.id);
+  const anotherOwn=await publish(reader);
+  await approve(anotherOwn.versionId);
+  const extraBase=(await readMyContributions(reader)).base.find(item=>item.workId===anotherOwn.id)!.id;
+  const appeal=await appealContribution(reader,randomUUID(),extraBase,{ledger:'base',reason:'没有额度可新开申诉。'});
+  assert.equal(appeal.status,429);
+  assert.equal(appeal.resetAt,limited.resetAt);
+  const {rows:[count]}=await pool().query(`select count(*)::int as uses from public.contribution_reviews
+    where requested_by=$1 and kind in ('report','appeal','work_report')`,[reader]);
   assert.equal(count.uses,10);
-  const repeat=await reportFromWork((race[0].status===201?manual:automatic).id);
-  assert.deepEqual(repeat.data?.disputeIds,race[0].status===201?[race[0].data?.id]:race[1].data?.disputeIds);
 });
 
 test('an independent decision can close eligible reports on one item and stores a reason on each case',async()=>{

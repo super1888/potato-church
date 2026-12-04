@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {pool,validId} from './db';
 import {runIntent} from './s2-intents';
-import {WorkError} from './works';
+import {isObject,WorkError} from './works';
 
 type Body=Record<string,unknown>;
 type Ledger='base'|'representative'|'evidence';
@@ -129,15 +129,25 @@ const decisionStatuses:Record<string,number>={INVALID_DECISION:422,INVALID_MERGE
   INDEPENDENT_REVIEW_REQUIRED:409,FEATURE_WITHDRAWN:409,WORK_NOT_PUBLIC:409,VERSION_CHANGED:412};
 export function decideContribution(actor:string,key:string|null,id:string,body:Body) {
   return runIntent(actor,key,'rank_decision',{id,body},async db=>{
-    fields(body,['verdict','reason','mergeTargetId','sourcesVerified','closeRelatedReports']);
+    fields(body,['verdict','reason','mergeTargetId','sourcesVerified','closeRelatedReports','item']);
     if(typeof body.verdict!=='string'||(body.sourcesVerified!==undefined&&typeof body.sourcesVerified!=='boolean')||
        (body.closeRelatedReports!==undefined&&typeof body.closeRelatedReports!=='boolean'))
       throw new WorkError(422,'INVALID_DECISION');
-    const args=[actor,uuid(id),body.verdict,reason(body.reason),
-      body.mergeTargetId===undefined?null:uuid(body.mergeTargetId),body.sourcesVerified===true,body.closeRelatedReports===true];
+    const caseId=uuid(id),why=reason(body.reason);
+    const mergeTarget=body.mergeTargetId===undefined?null:uuid(body.mergeTargetId);
+    let item:{ledger:Ledger;id:string}|undefined;
+    if(body.item!==undefined) {
+      if(!isObject(body.item)||body.closeRelatedReports===true||body.sourcesVerified===true) throw new WorkError(422,'INVALID_DECISION');
+      fields(body.item,['ledger','id']);
+      item={ledger:ledger(body.item.ledger),id:uuid(body.item.id)};
+    }
     try {
-      const {rows:[row]}=await db.query<{result:{id:string;state:string;relatedClosed?:number}}>(
-        'select public.resolve_s2_editorial($1,$2,$3,$4,$5,$6,$7) as result',args);
+      type Decision={result:{id:string;state:string;relatedClosed?:number}};
+      const {rows:[row]}=item?await db.query<Decision>(
+        'select public.apply_s7_contribution($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7::uuid) as result',
+        [caseId,actor,item.ledger,item.id,body.verdict,why,mergeTarget]):await db.query<Decision>(
+        'select public.resolve_s2_editorial($1,$2,$3,$4,$5,$6,$7) as result',
+        [actor,caseId,body.verdict,why,mergeTarget,body.sourcesVerified===true,body.closeRelatedReports===true]);
       return {status:200,data:row.result};
     } catch(error) {
       if(error instanceof Error&&Object.hasOwn(decisionStatuses,error.message)) throw new WorkError(decisionStatuses[error.message],error.message);
@@ -159,26 +169,33 @@ async function disputeTarget(db:PoolClient,kind:Ledger,id:string):Promise<Disput
     join public.works w on w.id=public.s7_canonical(e.canonical_work_id) join public.content_versions v on v.id=e.source_version_id
     where e.id=$1`,[id])).rows[0];
 }
-async function openDispute(db:PoolClient,actor:string,kind:'report'|'appeal',target:DisputeTarget,why:string) {
+type DisputePointer=Pick<DisputeTarget,'workId'|'versionId'|'contributionId'|'evidenceId'>;
+async function openDispute(db:PoolClient,actor:string,kind:'report'|'appeal'|'work_report',target:DisputePointer,why:string):
+  Promise<{id:string}|{resetAt:Date}> {
   // Callers hold the contribution transaction lock for the lookup, quota and insert.
-  const ledgerKind=target.evidenceId?'evidence':target.contributionId?'base':'representative';
+  const ledgerKind=kind==='work_report'?'work':target.evidenceId?'evidence':target.contributionId?'base':'representative';
   const item=target.evidenceId??target.contributionId??target.workId;
   const {rows:[existing]}=await db.query<{id:string}>(`select id from public.contribution_reviews
-    where requested_by=$1 and ledger_kind=$2 and ledger_item_id=$3 and kind in ('report','appeal') and closed_at is null`,
+    where requested_by=$1 and ledger_kind=$2 and ledger_item_id=$3 and kind in ('report','appeal','work_report') and closed_at is null`,
     [actor,ledgerKind,item]);
-  if(existing) return existing.id;
+  if(existing) return existing;
   const {rows:[result]}=await db.query<{id:string|null;resetAt:Date}>(`with day as (
     select (statement_timestamp() at time zone 'UTC')::date as utc_day
   ), opened as (
     insert into public.contribution_reviews(kind,work_id,version_id,contribution_id,evidence_id,requested_by,reason,created_at)
     select $1,$2,$3,$4,$5,$6,$7,statement_timestamp() from day where (
-      select count(*) from public.contribution_reviews r where r.requested_by=$6 and r.kind in ('report','appeal')
+      select count(*) from public.contribution_reviews r where r.requested_by=$6 and r.kind in ('report','appeal','work_report')
         and r.created_at>=(day.utc_day::timestamp at time zone 'UTC')
         and r.created_at<((day.utc_day+1)::timestamp at time zone 'UTC')
     )<$8 returning id
   ) select opened.id,((day.utc_day+1)::timestamp at time zone 'UTC') as "resetAt" from day left join opened on true`,
     [kind,target.workId,target.versionId,target.contributionId??null,target.evidenceId??null,actor,why,dailyDisputeLimit]);
-  if(!result.id) throw new WorkError(429,'CONTRIBUTION_DISPUTE_LIMIT',undefined,result.resetAt);
+  return result.id?{id:result.id}:{resetAt:result.resetAt};
+}
+
+async function openItemDispute(db:PoolClient,actor:string,kind:'report'|'appeal',target:DisputeTarget,why:string) {
+  const result=await openDispute(db,actor,kind,target,why);
+  if('resetAt' in result) throw new WorkError(429,'CONTRIBUTION_DISPUTE_LIMIT',undefined,result.resetAt);
   return result.id;
 }
 
@@ -188,7 +205,7 @@ export function appealContribution(actor:string,key:string|null,id:string,body:B
     await lockContributions(db);
     const target=await disputeTarget(db,ledger(body.ledger),uuid(id));
     if(!target||actor!==target.ownerId&&actor!==target.sourceAuthorId) throw new WorkError(404,'NOT_FOUND');
-    const review=await openDispute(db,actor,'appeal',target,reason(body.reason));
+    const review=await openItemDispute(db,actor,'appeal',target,reason(body.reason));
     return {status:201,data:{id:review,state:'pending'}};
   });
 }
@@ -209,28 +226,20 @@ export function reportContribution(actor:string,key:string|null,body:Body) {
         where v.id=$1 and w.state='published' and (v.stamp_code<>'sourced_fact' or f.approved_at is not null)`,[target.versionId]);
       if(!visible.rowCount) throw new WorkError(404,'NOT_FOUND');
     }
-    const review=await openDispute(db,actor,'report',target,reason(body.reason));
+    const review=await openItemDispute(db,actor,'report',target,reason(body.reason));
     return {status:201,data:{id:review,state:'pending'}};
   });
 }
 
-// The ordinary work report keeps its own receipt. A report also holds any
-// existing awards on the work and the evidence it supplied to other works.
+// The ordinary report can be accepted even when no new ledger case can open.
 export async function reportRankWork(db:PoolClient,actor:string,workId:string,why:string) {
   const {rows:[candidate]}=await db.query<{id:string}>(`select c.version_id as id from public.s7_candidate_versions c
     join public.works w on w.current_version_id=c.version_id where w.id=$1 and w.state='published'`,[workId]);
-  if(!candidate) return [];
-  const disputes:string[]=[];
-  const {rows:[base]}=await db.query<{id:string}>('select public.s7_candidate($1) as id',[candidate.id]);
-  const own=await disputeTarget(db,'base',base.id);
-  if(own) disputes.push(await openDispute(db,actor,'report',own,why));
-  const {rows:related}=await db.query<{id:string}>(`select id from public.contribution_evidence where state in ('counted','pending')
-    and (source_work_id=$1 or canonical_work_id=$1) order by id`,[workId]);
-  for(const evidence of related) {
-    const target=await disputeTarget(db,'evidence',evidence.id);
-    if(target) disputes.push(await openDispute(db,actor,'report',target,why));
-  }
-  return disputes;
+  if(!candidate) return {};
+  const result=await openDispute(db,actor,'work_report',{workId,versionId:candidate.id},why);
+  if('resetAt' in result) return {disputeSkipped:'quota' as const,disputeResetAt:result.resetAt.toISOString()};
+  await db.query('select public.s7_candidate($1)',[candidate.id]);
+  return {disputeIds:[result.id]};
 }
 
 export async function rankRoles(actor:string) {

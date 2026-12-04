@@ -41,7 +41,7 @@ test('a populated 0005 installation upgrades with its works, grants, receipts an
     const before=await existing();
     assert.ok(before.length>=6);
     const inventory=async()=> (await db.query<{kind:string,identity:string}>(`
-      select 'table' as kind, relname as identity from pg_class where relnamespace='public'::regnamespace and relkind='r'
+      select 'table' as kind, relname::text as identity from pg_class where relnamespace='public'::regnamespace and relkind='r'
       union all select 'function',oid::regprocedure::text from pg_proc where pronamespace='public'::regnamespace`)).rows;
     const old=new Set((await inventory()).map(x=>x.identity));
     await db.query('begin');

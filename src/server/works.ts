@@ -151,7 +151,7 @@ export type WorkOutcome = {
   data?: Partial<Work> & {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
     mode?:string; purpose?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
-    disputeIds?:string[]; relatedClosed?:number;
+    disputeIds?:string[]; disputeSkipped?:'quota'; disputeResetAt?:string; relatedClosed?:number;
   };
   fields?:ErrorFields; code?: string; resetAt?:string; missingFields?:string[];
 };
