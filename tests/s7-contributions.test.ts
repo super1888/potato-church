@@ -52,7 +52,7 @@ async function approve(versionId:string,kind='base',sourcesVerified=false) {
   const proposal=await register(versionId,kind);
   assert.equal(proposal.status,201,JSON.stringify(proposal));
   assert.equal(proposal.data?.state,'pending');
-  const approved=await decideContribution(editor,randomUUID(),proposal.data!.id,
+  const approved=await decideContribution(kind==='featured'?reviewer:editor,randomUUID(),proposal.data!.id,
     {verdict:'approved',reason:'已核对版本及具体新增。',sourcesVerified});
   assert.equal(approved.status,200,JSON.stringify(approved));
   return approved;
@@ -113,6 +113,38 @@ test('history reconciles twice, accepts a formal S1 feature, and leaves the same
   assert.equal((await readMyContributions(unqualified)).base.find(item=>item.workId===pending.id)?.state,'pending');
 });
 
+test('a feature nomination requires a different independent reviewer before reaching the atlas or the ledgers',async()=>{
+  const writer=await newActor(),proposer=await newActor();
+  const work=await publish(writer,fiction('独立复核前不能上星图'));
+  await pool().query('insert into public.contribution_editors(account_id) values($1)',[proposer]);
+  const nomination=await registerRankEvidence(proposer,randomUUID(),{kind:'featured',versionId:work.versionId,reason:'有可核的独立观察。'});
+  assert.equal(nomination.status,201);
+  const caseId=nomination.data!.id;
+  const verdict={verdict:'approved',reason:'核对了原版及可精选的具体新增。'};
+  const accepted=()=>pool().query(`select 1 from public.rank_evidence where canonical_work_id=$1
+    and source_kind='featured' and status='accepted'`,[work.id]);
+
+  assert.equal((await decideContribution(proposer,randomUUID(),caseId,verdict)).status,403);
+  await pool().query('insert into public.editorial_reviewers(account_id) values($1)',[proposer]);
+  assert.equal((await decideContribution(proposer,randomUUID(),caseId,verdict)).status,403);
+  await pool().query('insert into public.editorial_conflicts(reviewer_id,author_id) values($1,$2)',[writer,reviewer]);
+  assert.equal((await decideContribution(reviewer,randomUUID(),caseId,verdict)).status,403);
+  assert.equal((await readReviewQueue(proposer)).cases.some(item=>item.id===caseId),false);
+  assert.equal((await accepted()).rowCount,0);
+  assert.equal((await getFeaturedWorks('zh')).some(item=>item.id===work.id),false);
+  assert.deepEqual(await totals(writer),[0,0,0,false]);
+
+  await pool().query('delete from public.editorial_conflicts where reviewer_id=$1 and author_id=$2',[writer,reviewer]);
+  assert.equal((await readReviewQueue(reviewer,caseId)).cases[0].id,caseId);
+  assert.equal((await decideContribution(reviewer,randomUUID(),caseId,verdict)).status,200);
+  const {rows:[record]}=await pool().query(`select c.requester_id,c.reviewer_id,c.state,d.reason from public.rank_evidence e
+    join public.editorial_decisions d on d.id=e.source_id join public.editorial_cases c on c.id=e.review_id
+    where e.canonical_work_id=$1 and e.status='accepted'`,[work.id]);
+  assert.deepEqual(record,{requester_id:proposer,reviewer_id:reviewer,state:'approved',reason:verdict.reason});
+  assert.equal((await getFeaturedWorks('zh')).some(item=>item.id===work.id),true);
+  assert.deepEqual(await totals(writer),[6,1,2,false]);
+});
+
 test('features across versions and reposts, parallel remakes and idempotent replay share one representative work',async()=>{
   const writer=await newActor(),cookA=await newActor(),cookB=await newActor();
   const work=await publish(writer);
@@ -123,10 +155,10 @@ test('features across versions and reposts, parallel remakes and idempotent repl
   assert.deepEqual(await register(work.versionId,'featured',firstKey),proposal);
   assert.equal((await register(work.versionId,'featured')).data?.id,proposal.data!.id);
   const reviewKey=randomUUID(),decision={verdict:'approved',reason:'有可验证的新解释。'};
-  const race=await Promise.all([decideContribution(editor,reviewKey,proposal.data!.id,decision),
-    decideContribution(editor,reviewKey,proposal.data!.id,decision)]);
+  const race=await Promise.all([decideContribution(reviewer,reviewKey,proposal.data!.id,decision),
+    decideContribution(reviewer,reviewKey,proposal.data!.id,decision)]);
   assert.ok(race.every(outcome=>[200,202].includes(outcome.status)));
-  assert.equal((await getOperation(editor,race[0].operationId)).result?.state,'approved');
+  assert.equal((await getOperation(reviewer,race[0].operationId)).result?.state,'approved');
   const alias=await mutateCommunity(cookA,randomUUID(),'reaction',work.id,{kind:'repost',sourceVersionId:work.versionId,locale:'zh',
     text:'转发这项观察。',credit:'转发人',displayConsent:true});
   assert.equal(alias.status,201);
@@ -165,7 +197,8 @@ test('independent disputes freeze new awards, keep the last standing, and revoke
   const report=await reportContribution(publicReader,randomUUID(),{ledger:'evidence',contributionId:e[1].id,reason:'这一条也需要独立核对'});
   assert.equal(report.status,201);
   assert.equal((await decideContribution(reviewer,randomUUID(),report.data!.id,revoke)).status,403);
-  const blocked=await register(work.versionId,'featured');
+  const unqualifiedRemake=await publish(peer,recipe('等待复核的另一道复做',relation(work)));
+  const blocked=await register(unqualifiedRemake.versionId,'remake');
   assert.equal((await decideContribution(editor,randomUUID(),blocked.data!.id,{verdict:'approved',reason:'期望增加新证明'})).code,'RANK_DISPUTED');
   assert.deepEqual(await totals(writer),[6,1,2,false]);
   assert.equal((await readMyContributions(writer)).representatives[0].disputed,true);
@@ -183,6 +216,131 @@ test('independent disputes freeze new awards, keep the last standing, and revoke
   assert.deepEqual(await totals(cook),[3,0,1,false]);
   const {rows:[event]}=await pool().query('select standing_changes from public.contribution_review_actions where case_id=$1',[report.data!.id]);
   assert.deepEqual(event.standing_changes,[{accountId:writer,previousPoints:6,points:1,previousRepresentatives:1,representatives:0,previousLevel:2,level:1}]);
+});
+
+for(const hasRemake of [false,true]) {
+  test(hasRemake?'an editorial takedown withdraws the feature and retains the representative award backed by a remake':
+    'an editorial takedown withdraws the sole feature, removes the representative award and keeps the base point',async()=>{
+    const [writer,cook]=await Promise.all([newActor(),newActor()]);
+    const work=await publish(writer);
+    await approve(work.versionId,'featured');
+    if(hasRemake) {
+      const made=await publish(cook,recipe('仍有效的独立实做',relation(work)));
+      await approve(made.versionId,'remake');
+    }
+    assert.deepEqual(await totals(writer),[6,1,2,false]);
+    const edited=await mutateCommunity(writer,randomUUID(),'version',work.id,{...fiction('等候精选复核的新版'),expectedRevision:work.revision});
+    const pendingFeature=await register(edited.data!.versionId!,'featured');
+    const reason='经复核撤展此版的内容。';
+    const {rows:[proposal]}=await pool().query("select public.decide_s1_editorial($1,'takedown',$2,$3,$4,$5) as id",
+      [editor,randomUUID(),work.id,edited.data!.versionId,reason]);
+    const resolve=async(actor:string)=>(await pool().query("select public.resolve_s2_editorial($1,$2,'approved') as state",
+      [actor,proposal.id])).rows[0].state;
+    assert.equal(await resolve(editor),'pending_independent_review');
+    assert.equal(await resolve(reviewer),'approved');
+    assert.equal(await resolve(reviewer),'approved');
+    assert.equal(await getWork(work.id),null);
+    assert.equal((await decideContribution(reviewer,randomUUID(),pendingFeature.data!.id,
+      {verdict:'approved',reason:'尝试通过撤展前提议的精选。'})).code,'WORK_NOT_PUBLIC');
+    const {rows:[evidence]}=await pool().query(`select e.id,e.state,r.status from public.contribution_evidence e
+      join public.rank_evidence r on r.id=e.rank_evidence_id where e.canonical_work_id=$1 and e.source_kind='featured'`,[work.id]);
+    assert.equal(evidence.state,'withdrawn');
+    assert.equal(evidence.status,'withdrawn');
+    const [points,representatives,level]=hasRemake?[6,1,2]:[1,0,1];
+    const privateView=await readMyContributions(writer);
+    assert.deepEqual([privateView.standing.points,privateView.standing.representatives,privateView.standing.level],[points,representatives,level]);
+    assert.equal(privateView.base[0].state,'counted');
+    assert.equal(privateView.evidence.find(item=>item.id===evidence.id)?.reviewReason,reason);
+    assert.equal(privateView.representatives[0].reviewReason,reason);
+    const {rows:audits}=await pool().query(`select r.reason,a.actor_id,a.verdict,a.standing_changes from public.contribution_reviews r
+      join public.contribution_review_actions a on a.case_id=r.id where r.editorial_decision_id=$1`,[proposal.id]);
+    assert.deepEqual(audits,[{reason,actor_id:reviewer,verdict:'revoked',standing_changes:[{
+      accountId:writer,previousPoints:6,points,previousRepresentatives:1,representatives,previousLevel:2,level,
+    }]}]);
+    const appeal=await appealContribution(writer,randomUUID(),evidence.id,{ledger:'evidence',reason:'请复核因撤展失效的精选。'});
+    assert.equal(appeal.status,201);
+    assert.equal((await decideContribution(reviewer,randomUUID(),appeal.data!.id,
+      {verdict:'restored',reason:'尝试恢复该依据。'})).code,'FEATURE_WITHDRAWN');
+  });
+}
+
+test('simultaneous direct and ordinary reports reuse one unfinished case for the same account and ledger item',async()=>{
+  const [writer,reader]=await Promise.all([newActor(),newActor()]);
+  const work=await publish(writer);
+  await approve(work.versionId);
+  const id=(await readMyContributions(writer)).base[0].id;
+  const results=await Promise.all([
+    reportContribution(reader,randomUUID(),{contributionId:id,ledger:'base',reason:'一条直接举报。'}),
+    mutateCommunity(reader,randomUUID(),'report',work.id,{workId:work.id,reason:'从作品页提交。'}),
+    reportContribution(reader,randomUUID(),{contributionId:id,ledger:'base',reason:'换一个理由再次提交。'}),
+  ]);
+  assert.ok(results.every(outcome=>outcome.status===201));
+  assert.deepEqual(results[1].data?.disputeIds,[results[0].data?.id]);
+  assert.equal(results[2].data?.id,results[0].data?.id);
+  const {rows}=await pool().query(`select id from public.contribution_reviews where requested_by=$1 and ledger_item_id=$2 and closed_at is null`,[reader,id]);
+  assert.deepEqual(rows,[{id:results[0].data?.id}]);
+});
+
+test('the UTC account dispute cap is shared by direct reports, appeals and automatic cases, with an atomic last slot and stable receipt',async()=>{
+  const [writer,reader]=await Promise.all([newActor(),newActor()]);
+  const fanout=await publish(writer);
+  await approve(fanout.versionId,'featured');
+  const first=await publish(reader);
+  await approve(first.versionId);
+  const own=(await readMyContributions(reader)).base[0].id;
+  const reportFromWork=(workId:string)=>mutateCommunity(reader,randomUUID(),'report',workId,{workId,reason:'请核对这项贡献。'});
+  assert.equal((await appealContribution(reader,randomUUID(),own,{ledger:'base',reason:'请核对我的贡献。'})).status,201);
+  for(let i=0;i<8;i++) assert.equal((await reportFromWork((await publish(writer)).id)).status,201);
+  const rejectedFanout=await reportFromWork(fanout.id);
+  assert.equal(rejectedFanout.code,'CONTRIBUTION_DISPUTE_LIMIT');
+  assert.equal((await pool().query('select id from public.reports where reporter_id=$1 and work_id=$2',[reader,fanout.id])).rowCount,0);
+  assert.equal((await pool().query('select id from public.contribution_reviews where requested_by=$1 and work_id=$2',[reader,fanout.id])).rowCount,0);
+
+  const [manual,automatic]=await Promise.all([publish(writer),publish(writer)]);
+  await approve(manual.versionId);
+  const base=(await readMyContributions(writer)).base.find(item=>item.workId===manual.id)!.id;
+  const request={contributionId:base,ledger:'base',reason:'第十案的并发争用。'};
+  const key=randomUUID();
+  const race=await Promise.all([reportContribution(reader,key,request),reportFromWork(automatic.id)]);
+  assert.deepEqual(race.map(outcome=>outcome.status).sort(),[201,429]);
+  const limited=race.find(outcome=>outcome.status===429)!;
+  assert.equal(limited.code,'CONTRIBUTION_DISPUTE_LIMIT');
+  assert.match(limited.resetAt??'',/T00:00:00\.000Z$/);
+  assert.ok(Date.parse(limited.resetAt!)>Date.now());
+  assert.equal((await getOperation(reader,limited.operationId)).resetAt,limited.resetAt);
+  assert.deepEqual(await reportContribution(reader,key,request),race[0]);
+  const {rows:[count]}=await pool().query("select count(*)::int as uses from public.contribution_reviews where requested_by=$1 and kind in ('report','appeal')",[reader]);
+  assert.equal(count.uses,10);
+  const repeat=await reportFromWork((race[0].status===201?manual:automatic).id);
+  assert.deepEqual(repeat.data?.disputeIds,race[0].status===201?[race[0].data?.id]:race[1].data?.disputeIds);
+});
+
+test('an independent decision can close eligible reports on one item and stores a reason on each case',async()=>{
+  const [writer,readerA,readerB,otherReviewer]=await Promise.all([newActor(),newActor(),newActor(),newActor()]);
+  await pool().query('insert into public.editorial_reviewers(account_id) values($1)',[otherReviewer]);
+  const work=await publish(writer);
+  await approve(work.versionId);
+  const item=(await readMyContributions(writer)).base[0].id;
+  const report=(actor:string,why:string)=>reportContribution(actor,randomUUID(),{ledger:'base',contributionId:item,reason:why});
+  const [a,b,conflicted]=await Promise.all([report(readerA,'甲的理由。'),report(readerB,'乙的理由。'),report(reviewer,'复核人提交的举报。')]);
+  const own=await appealContribution(writer,randomUUID(),item,{ledger:'base',reason:'作者申诉。'});
+  const verdict={verdict:'dismissed',reason:'核对各举报涉及的同一个账本项后驳回。',closeRelatedReports:true};
+  const id=a.data!.id;
+  const key=randomUUID();
+  const resolved=await decideContribution(reviewer,key,id,verdict);
+  assert.equal(resolved.data?.relatedClosed,1);
+  assert.deepEqual(await decideContribution(reviewer,key,id,verdict),resolved);
+  const {rows:closed}=await pool().query(`select r.id,r.reason,a.reason as decision from public.contribution_reviews r
+    join public.contribution_review_actions a on a.case_id=r.id where r.id=any($1) and r.closed_at is not null order by r.reason`,
+    [[id,b.data!.id,conflicted.data!.id,own.data!.id]]);
+  assert.equal(closed.length,2);
+  assert.deepEqual(new Set(closed.map(row=>row.reason)),new Set(['甲的理由。','乙的理由。']));
+  assert.ok(closed.every(row=>row.decision===verdict.reason));
+  assert.equal((await readMyContributions(writer)).base[0].disputed,true);
+  assert.equal((await decideContribution(reviewer,randomUUID(),conflicted.data!.id,verdict)).status,403);
+  assert.equal((await decideContribution(otherReviewer,randomUUID(),conflicted.data!.id,verdict)).data?.relatedClosed,0);
+  assert.equal((await decideContribution(otherReviewer,randomUUID(),own.data!.id,{verdict:'dismissed',reason:'申诉独立处理。'})).status,200);
+  assert.equal((await readMyContributions(writer)).base[0].disputed,false);
 });
 
 test('a provisional qualification can only be suspended through an independent dispute',async()=>{

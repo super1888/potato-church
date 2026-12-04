@@ -146,9 +146,11 @@ values ('REVIEWER_ACCOUNT_ID','RELATED_AUTHOR_ID')
 on conflict do nothing;
 ```
 
-有已知利益关系时用最后一条登记回避关系。停任将对应名单中的 `available` 设为 `false`。独立复核人登录同一处理入口，只看到符合资格的案件。没有符合条件的人选时保持暂挂。 [开工前置条件](docs/02-design/04-kickoff-check.md#readiness)
+有已知利益关系时用最后一条登记回避关系。停任将对应名单中的 `available` 设为 `false`。独立复核人登录同一处理入口，只看到符合资格的案件。贡献编辑可提议精选，经另一名无利益关联的独立复核人通过后，精选和代表作才生效。有权编辑可核定复做和有源增补。没有符合条件的人选时保持暂挂。 [开工前置条件](docs/02-design/04-kickoff-check.md#readiness)
 
-**盘点与回算。** 从 `0022` 顺序应用 `0023`、`0024`。在仓库根目录将维护连接放入 `DATABASE_URL` 后运行如下命令。本地也可先启动 `npm run dev`，两条命令默认使用该本地库。
+**争议额度与结案。** 每账号每 UTC 日最多新开 10 个贡献争议，直接举报、申诉和作品举报带出的账本争议共用额度。对同一账本项复用该账号的未结案，以首次受理的理由为准。普通作品举报仍返回内容举报编号，回执中的 `disputeIds` 可核对关联争议。额度不足时本次提交整体返回 `429 CONTRIBUTION_DISPUTE_LIMIT` 和 UTC `resetAt`，已存在的同项争议可继续取回。独立复核人裁决举报时可同时结清该账本项上自己有权裁决的其他举报，原举报和裁决理由分别保留。独立撤展同时撤回相应精选证据，本人可在豆籍查看决定原因并申诉。
+
+**盘点与回算。** 从 `0022` 顺序应用 `0023`、`0024`、`0025`。在仓库根目录将维护连接放入 `DATABASE_URL` 后运行如下命令。本地也可先启动 `npm run dev`，两条命令默认使用该本地库。
 
 ```sh
 npm run contributions:audit
@@ -194,7 +196,7 @@ S5 Web 角色对 `ticket_exports`、`ticket_export_pages` 需 `SELECT, INSERT`�
 
 S6 Web 角色需读写 `kitchen_wishes`、`kitchen_votes`、`kitchen_claims`、`recipe_media`、`recipe_media_grants`。上传需要 `recipe_media_attempt_days` 的 `SELECT, INSERT, UPDATE`。撤回和清理需要 `recipe_media_deletions` 的 `SELECT, INSERT, UPDATE, DELETE`，清理还需删除已废弃的照片行。处理账号或作品删除的维护连接需有触发器写入待删表的权限。编辑连接需可读取、处理意愿题举报和题目状态，并获 `request_kitchen_wish_review` 的 `EXECUTE`。编辑撤展实做时同样需要相应照片状态与待删表的写入权限。边和不可变版本沿用站内已有写入权限。S7 的受限证据读取角色按需获 `SELECT` 和对应底层表访问权。私有桶的对象读写只在 Node 服务端处理。
 
-S7 受控 Web 连接需读取编辑、复核及利益关系名单、S7 候选视图和账本。处理投稿、登记、申诉和裁决时按各表用途配置读写，以及 S7 函数和新版 `resolve_s2_editorial` 的执行权限。旧维护端的正式精选裁决经同一个结算入口写入两本账，也需要相应的执行和表权限。编辑任命和利益冲突表的写权限仅授予指定维护者。只读盘点连接仅需盘点函数、候选视图及其底层数据的读权限。公开豆籍经 Node 投影主动选择的作品，浏览器角色保持迁移中的撤权。 [S7 数据库迁移](supabase/migrations/202612010023_s7_contribution_data.sql)
+S7 受控 Web 连接需读取编辑、复核及利益关系名单、S7 候选视图和账本。处理投稿、登记、申诉和裁决时按各表用途配置读写。S7-R1 的 Web 裁决调用七参数 `resolve_s2_editorial`，独立通过精选时还需写入 `editorial_cases` 和 `editorial_decisions`。旧维护端保留三参数调用，精选和撤展通过同一结算入口，需相应的表权限及 `s7_editorial_conflicted`、`s7_settle_editorial_takedown` 的执行权限。编辑任命和利益冲突表的写权限仅授予指定维护者。只读盘点连接仅需盘点函数、候选视图及其底层数据的读权限。公开豆籍经 Node 投影主动选择的作品，浏览器角色保持迁移中的撤权。 [S7-R1 数据库迁移](supabase/migrations/202612010025_s7_independent_feature_and_disputes.sql)
 
 Google/GitHub 控制台的回调指向 Supabase 项目的 `https://<project-ref>.supabase.co/auth/v1/callback`。Supabase Auth 的 Site URL 使用 `APP_ORIGIN`，Redirect URLs 添加 `POTATO_OAUTH_REDIRECT_PATTERN` 的完整值，例如 `https://your-domain.example/api/v1/auth/callback[?]state=*`，替换实际自有域名。这里的 `[?]` 匹配字面问号，`*` 匹配每次生成的 state。本站回跳后通过短时 HttpOnly Cookie 校验 state 与 PKCE，再恢复获准的站内路径。GoTrue 也会接受与 Site URL 同源的回跳，应用仍须独立校验返回路径。部署时将配置同步到托管项目，再按提供方启用相应应用开关。[Supabase Auth 配置](supabase/config.toml)
 

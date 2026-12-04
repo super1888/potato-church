@@ -77,7 +77,8 @@ export async function readMyContributions(actor:string) {
       ) origin on true
       left join lateral (
         select coalesce(a.reason,r.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews r
-        left join public.contribution_review_actions a on a.case_id=r.id where r.contribution_id=c.increment_id and r.kind<>'qualification'
+        left join public.contribution_review_actions a on a.case_id=r.id
+        where r.contribution_id=c.increment_id and r.kind<>'qualification' and r.coalesced_into is null
         order by (r.closed_at is null) desc,r.created_at desc,a.created_at desc limit 1
       ) review on true
       where c.contributor_id=$1 order by w.published_at desc nulls first,c.increment_id`,[actor]);
@@ -102,7 +103,8 @@ export async function readMyContributions(actor:string) {
           and g.sentence_version_id in (w.current_version_id,v.id))=case when w.current_version_id=v.id then 1 else 2 end as visible) visibility
       left join lateral (
         select coalesce(a.reason,q.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews q
-        left join public.contribution_review_actions a on a.case_id=q.id where q.work_id=w.id and q.kind<>'qualification'
+        left join public.contribution_review_actions a on a.case_id=q.id
+        where q.work_id=w.id and q.kind<>'qualification' and q.coalesced_into is null
         order by (q.closed_at is null) desc,q.created_at desc,a.created_at desc limit 1
       ) review on true
       where r.contributor_id=$1 order by r.state,w.id`,[actor]);
@@ -124,7 +126,8 @@ export async function readMyContributions(actor:string) {
           and purpose='display' and state='granted') as visible) visibility
       left join lateral (
         select coalesce(a.reason,q.reason) as reason,coalesce(a.verdict,'pending') as verdict from public.contribution_reviews q
-        left join public.contribution_review_actions a on a.case_id=q.id where q.evidence_id=e.id and q.kind<>'qualification'
+        left join public.contribution_review_actions a on a.case_id=q.id
+        where q.evidence_id=e.id and q.kind<>'qualification' and q.coalesced_into is null
         order by (q.closed_at is null) desc,q.created_at desc,a.created_at desc limit 1
       ) review on true
       where origin.owner_id=$1 order by e.id`,[actor]);

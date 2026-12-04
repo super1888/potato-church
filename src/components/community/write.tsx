@@ -56,6 +56,11 @@ export function useCommunityWrite(locale:Locale, actor:string, describe?:(failur
           setMessage(en?`Daily export limit reached. Try again after ${reset}.`:`今日导出次数已用完，请于 ${reset} 后重试。`);
           return;
         }
+        if(result.error?.code==='CONTRIBUTION_DISPUTE_LIMIT') {
+          const reset=new Date(result.error.resetAt).toLocaleString(en?'en':'zh-CN');
+          setMessage(en?`Daily contribution dispute limit reached. Try again after ${reset}.`:`今日新增贡献争议已达上限，请于 ${reset} 后重试。`);
+          return;
+        }
         if(result.error?.code==='EXPORT_EXPIRED') {
           setMessage(en?'These ticket images have expired. Generate a new preview.':'票根图片已过期，请重新生成预览。');
           return;

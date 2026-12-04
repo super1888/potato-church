@@ -38,7 +38,7 @@ export default async function ContributionReviews({params,searchParams}:{
           <p>{en?'Reason submitted':'提请理由'} · {item.reason}</p>
           {item.holdReason&&<p>{en?'Pending review':'暂挂'} · {item.holdReason}</p>}
           <DecisionForm actor={actor} locale={locale} id={item.id} qualification={item.kind==='qualification'}
-            target={item.target} hasSources={Boolean(item.fact)}/>
+            report={item.kind==='report'} target={item.target} hasSources={Boolean(item.fact)}/>
         </article>)}</section>:<p>{en?'There are no cases assigned to your role.':'当前没有你的角色可处理的案件。'}</p>}
       {queue.roles.editor&&!id&&<section className={css.section}><h2>{en?'Contribution candidates':'待核定的贡献'}</h2>
         <RegisterForm actor={actor} locale={locale}/>

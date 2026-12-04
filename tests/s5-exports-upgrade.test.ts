@@ -236,6 +236,7 @@ test('0022 upgrades without changing rank evidence, feature decisions or kitchen
     const before=await snapshot();
     await apply('202612010023');
     await apply('202612010024');
+    await apply('202612010025');
     assert.deepEqual(await snapshot(),before);
     await db.query('select * from public.s7_backfill_batch(100)');
     assert.deepEqual(await snapshot(),before);
@@ -253,4 +254,52 @@ test('0022 upgrades without changing rank evidence, feature decisions or kitchen
         'public.resolve_s2_editorial(uuid,uuid,text,text,uuid,boolean)','execute') as allowed`,[role]);
       assert.equal(permission.allowed,false);
     }
+  }));
+
+test('0024 to 0025 consolidates existing open duplicates and settles a prior independent takedown without rewriting rank evidence',() =>
+  withHistoricalDatabase('202612010024',async(db,apply)=>{
+    const [author,editor,reviewer,reader]=Array.from({length:4},()=>randomUUID());
+    for(const actor of [author,editor,reviewer,reader]) {
+      await db.query('insert into auth.users(id,email) values($1,$2)',[actor,actor+'@test.invalid']);
+      await db.query('insert into public.accounts(id) values($1)',[actor]);
+    }
+    await db.query('insert into public.contribution_editors(account_id) values($1)',[editor]);
+    await db.query('insert into public.editorial_reviewers(account_id) values($1)',[reviewer]);
+    const work=randomUUID(),feature=randomUUID();
+    const {rows:[published]}=await db.query("select public.create_s1_work($1,$2,'zh','题','理由','旧精选','作者') as version",[work,author]);
+    const {rows:[evidence]}=await db.query(`insert into public.contribution_evidence(canonical_work_id,canonical_version_id,
+      source_kind,source_id,source_work_id,source_version_id,reason) values($1,$2,'featured',$3,$1,$2,'升级前精选') returning id`,
+      [work,published.version,feature]);
+    const {rows:[proposal]}=await db.query(`insert into public.contribution_reviews(kind,work_id,version_id,evidence_id,requested_by,reason)
+      values('qualification',$1,$2,$3,$4,'升级前提议') returning id`,[work,published.version,evidence.id,editor]);
+    await db.query("select public.resolve_s2_editorial($1,$2,'approved','升级前旧核定',null,false)",[editor,proposal.id]);
+    const reason='已独立确认须撤展';
+    const {rows:[takedown]}=await db.query("select public.decide_s1_editorial($1,'takedown',$2,$3,$4,$5) as id",
+      [editor,randomUUID(),work,published.version,reason]);
+    assert.equal((await db.query("select public.resolve_s2_editorial($1,$2,'approved') as state",[reviewer,takedown.id])).rows[0].state,'approved');
+    const {rows:[raw]}=await db.query('select * from public.rank_evidence where source_id=$1',[feature]);
+    const {rows:[base]}=await db.query('select increment_id,state from public.contributions where canonical_work_id=$1',[work]);
+    const {rows:duplicates}=await db.query(`insert into public.contribution_reviews
+      (kind,work_id,version_id,contribution_id,requested_by,reason,created_at) values
+      ('report',$1,$2,$3,$4,'先报此项',statement_timestamp()-interval '2 minutes'),
+      ('report',$1,$2,$3,$4,'再次提交',statement_timestamp()-interval '1 minute') returning id`,
+      [work,published.version,base.increment_id,reader]);
+    const {rows:[receipt]}=await db.query(`insert into public.operation_intents
+      (account_id,operation,intent_key,digest,state,lease_until,http_status,result_ref)
+      values($1,'report',$2,'upgrade-fixture','succeeded',statement_timestamp(),201,jsonb_build_object('id',$3::uuid,'state','pending')) returning *`,
+      [reader,randomUUID(),duplicates[1].id]);
+    assert.equal(raw.status,'withdrawn');
+    assert.equal((await db.query('select state from public.contribution_evidence where id=$1',[evidence.id])).rows[0].state,'counted');
+
+    await apply('202612010025');
+    assert.deepEqual((await db.query('select * from public.rank_evidence where id=$1',[raw.id])).rows,[raw]);
+    assert.deepEqual((await db.query('select * from public.operation_intents where id=$1',[receipt.id])).rows,[receipt]);
+    assert.deepEqual((await db.query('select points,representatives,level from public.contribution_standings where account_id=$1',[author])).rows,
+      [{points:1,representatives:0,level:1}]);
+    assert.deepEqual((await db.query('select state from public.contribution_evidence where id=$1',[evidence.id])).rows,[{state:'withdrawn'}]);
+    assert.equal((await db.query('select reason from public.contribution_reviews where editorial_decision_id=$1',[takedown.id])).rows[0].reason,reason);
+    const {rows:[kept,duplicate]}=await db.query(`select id,reason,coalesced_into,closed_at is null as open
+      from public.contribution_reviews where requested_by=$1 order by created_at`,[reader]);
+    assert.deepEqual(kept,{id:duplicates[0].id,reason:'先报此项',coalesced_into:null,open:true});
+    assert.deepEqual(duplicate,{id:duplicates[1].id,reason:'再次提交',coalesced_into:duplicates[0].id,open:false});
   }));

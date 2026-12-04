@@ -145,8 +145,8 @@ export function mutateCommunity(account:string,key:string|null,operation:Communi
       const why=textField(body,'reason',1500);
       const {rows}=await db.query<{id:string}>('insert into public.reports(work_id,reporter_id,reason) values($1,$2,$3) returning id',
         [id,account,why]);
-      if(target.kind==='single') await reportRankWork(db,account,id,why);
-      return {status:201,data:{id:rows[0].id,workId:id}};
+      const disputeIds=target.kind==='single'?await reportRankWork(db,account,id,why):[];
+      return {status:201,data:{id:rows[0].id,workId:id,...(disputeIds.length?{disputeIds}:{})}};
     }
     const target=await singleTarget(db,id);
     if (operation==='version') return {status:201, data:await revise(db,target,account,body)};

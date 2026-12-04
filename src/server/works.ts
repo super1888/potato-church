@@ -23,7 +23,7 @@ export type Submission = Pick<Work, 'locale' | 'subject' | 'reason' | 'conclusio
 type ErrorFields=Record<string,string|number|boolean>;
 
 export class WorkError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly fields?:ErrorFields) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly fields?:ErrorFields, readonly resetAt?:Date) { super(code); }
 }
 export function isObject(input: unknown): input is Record<string, unknown> {
   return input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -151,6 +151,7 @@ export type WorkOutcome = {
   data?: Partial<Work> & {
     id:string; workId?:string; cardWorkId?:string; state?:string; sharePath?:string;
     mode?:string; purpose?:string; objectRevision?:number; workRevision?:number; permissions?:Record<string,boolean>;
+    disputeIds?:string[]; relatedClosed?:number;
   };
   fields?:ErrorFields; code?: string; resetAt?:string; missingFields?:string[];
 };
@@ -408,12 +409,14 @@ export async function completeIntent(claim:Intent,apply:(client:PoolClient)=>Pro
       await client.query('rollback to savepoint operation_effect');
       failure = error;
     }
-    // Older slices can run against historical schemas that predate envelope_fields.
+    // Touch optional metadata columns only when the failure has a value to save.
     const fields=failure?.fields;
+    const resetAt=failure?.resetAt;
     completed = (await client.query<Intent>(`update public.operation_intents set state=$2, result_work_id=$3,
-      http_status=$4, error_code=$5, result_ref=$6 ${fields?',envelope_fields=$7':''} where id=$1 returning *`, [claim.id,
+      http_status=$4, error_code=$5, result_ref=$6 ${fields?',envelope_fields=$7':''}
+      ${resetAt?',reset_at=$'+(fields?8:7):''} where id=$1 returning *`, [claim.id,
       failure ? 'failed' : 'succeeded', effect?.workId ?? null, failure?.status ?? effect!.status,
-      failure?.code ?? null, effect?.ref ?? null,...(fields?[fields]:[])])).rows[0];
+      failure?.code ?? null, effect?.ref ?? null,...(fields?[fields]:[]),...(resetAt?[resetAt]:[])])).rows[0];
     await client.query('commit');
   } catch (error) {
     await client.query('rollback').catch(() => {});

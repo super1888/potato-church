@@ -93,8 +93,9 @@ async function prepare(author:string,direction:Direction,count:number,features:n
   } finally {db.release();}
   for(let offset=0;offset<ids.length;offset+=50) {
     const chunk=ids.slice(offset,offset+50);
-    const {rows}=await pool().query<{result:{state:string}}>(`select public.resolve_s2_editorial($1,id,'approved','合成验收的独立增量',null,true) as result
-      from unnest($2::uuid[]) ids(id)`,[editor,chunk]);
+    const {rows}=await pool().query<{result:{state:string}}>(`select public.resolve_s2_editorial(
+      case when r.evidence_id is null then $1::uuid else $3::uuid end,r.id,'approved','合成验收的独立增量',null,true) as result
+      from unnest($2::uuid[]) ids(id) join public.contribution_reviews r using(id)`,[editor,chunk,reviewer]);
     assert.equal(rows.length,chunk.length);
     assert.ok(rows.every(row=>row.result.state==='approved'));
   }
@@ -119,7 +120,8 @@ async function finalAward(direction:Direction,original:{workId:string;versionId:
   }
   const proposed=await registerRankEvidence(editor,randomUUID(),{kind,versionId,reason:'末件代表作的验收证据'});
   assert.equal(proposed.status,201,JSON.stringify(proposed));
-  assert.equal((await decideContribution(editor,randomUUID(),proposed.data!.id,{verdict:'approved',reason:'核对末件真实入口',sourcesVerified:true})).status,200);
+  assert.equal((await decideContribution(kind==='featured'?reviewer:editor,randomUUID(),proposed.data!.id,
+    {verdict:'approved',reason:'核对末件真实入口',sourcesVerified:true})).status,200);
 }
 
 for(const direction of ['fiction','kitchen','local'] as const) {
