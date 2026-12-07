@@ -2,6 +2,8 @@
 
 2026-12-07 · 太空至地面的连续镜头
 
+[后续的立体星球与对白改版](orbit-interaction-record.md)
+
 往下滚，镜头朝最亮的一颗芽推进，穿过云层，直到地平线落稳。地面先鼓起来，土豆之神顶着泥土出现。金色细土豆、圆土豆、红薯先后冒头，各自问一句。可以滚回去看动作倒放，或继续滚到页脚。[中文免登录预览](https://potato-church-character-review-essdt7n48-super-f41d.vercel.app/zh?preview=prologue) · [英文预览](https://potato-church-character-review-essdt7n48-super-f41d.vercel.app/en?preview=prologue)
 
 [1280 px 滚动实录](evidence/prologue/scroll-1280.webm)录自本地生产构建，用浏览器滚轮从开场一直滚到提问，并点了一句让神回答。
