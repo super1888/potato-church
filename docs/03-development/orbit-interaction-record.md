@@ -2,6 +2,14 @@
 
 2026-12-07 · 首页序幕交互复审
 
+## 恢复原画
+
+开场重新使用用户截图里的油画。首帧是原图，实时画面沿用同一张画的星空和土豆画层。土皮的明暗、泥痕和天然芽眼来自原画。动效集中在镜头的小幅转动和芽尖，悬停时芽轻轻探出，镜头停稳供人点选。展开的歪理直接在画面上阅读。[原画版免登录预览](https://potato-church-character-review-3dzt441sf-super-f41d.vercel.app/zh?preview=prologue)
+
+四条工程命令通过，共 151 项模块与数据库测试、51 项浏览器测试。本地中文与英文首屏压缩 JS 分别为 120,149 B、120,028 B，Three.js 与场景另计 141,196 B。已走查桌面穿云至地面问答，以及 462 px 实时和 390 px 静态的同一条歪理。实现提交为 `3c42becbc1ad858f4bd7c20fdefc8764ad8b6aff`。[桌面开场](evidence/painted-orbit/orbit-1280.jpg) · [悬停](evidence/painted-orbit/sprout-1280.jpg) · [窄屏打开态](evidence/painted-orbit/reading-462.jpg) · [首屏测量](evidence/painted-orbit/local-route-js.json)
+
+线上浏览器同样验证开场原画、芽点悬停、穿云与提问。窄屏直接打开同一条歪理均返回 HTTP 200、零重定向，并可收起后再次点开。文字区域背景透明，圆点标记为零。[线上核验](evidence/painted-orbit/preview-check.json) · [部署详情](https://vercel.com/super-f41d/potato-church-character-review/C4iC2TYuNkVQgnfPyoyPZw8AE8jp)
+
 ## 截图补验
 
 用截图里的「月球是一颗土豆」直接进入展开态。实时和静态场景都用绿芽作为点击目标，米色框已换成画面中的正文。静帧按实际条数叠加从同一场景渲染的芽，缺少 WebGL 或开启减弱动效时也可收起并重新点开。[免登录直达同一条歪理](https://potato-church-character-review-oqs0nrcrt-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001)

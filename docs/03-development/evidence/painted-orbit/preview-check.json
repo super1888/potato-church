@@ -1,0 +1,35 @@
+{
+  "browser": "158.0.8127.108",
+  "checks": [
+    {
+      "url": "https://potato-church-character-review-3dzt441sf-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001",
+      "reducedMotion": false,
+      "httpStatus": 200,
+      "redirects": 0,
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px",
+      "rings": 0,
+      "poster": "/art/prologue/orbit.webp",
+      "width": 462,
+      "reopen": true
+    },
+    {
+      "url": "https://potato-church-character-review-3dzt441sf-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001",
+      "reducedMotion": true,
+      "httpStatus": 200,
+      "redirects": 0,
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px",
+      "rings": 0,
+      "poster": "/art/prologue/orbit.webp",
+      "width": 390,
+      "reopen": true
+    }
+  ],
+  "desktop": [
+    "original opening artwork",
+    "sprout hover",
+    "clouds",
+    "question and reply"
+  ]
+}
