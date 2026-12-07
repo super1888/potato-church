@@ -1,0 +1,70 @@
+{
+  "browser": "158.0.8127.108",
+  "limit": 150000,
+  "viewport": "1280x800",
+  "method": "Cold Chromium visits to each preview route on the local production build. Actual compressed JS and gzip-estimated inline JS.",
+  "measurements": [
+    {
+      "locale": "zh",
+      "totalBytes": 116731,
+      "inlineGzipBytes": 1964,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/webpack-74bc74a89a32bd4c.js",
+          "bytes": 1859
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/characters/page-b752d96d00864309.js",
+          "bytes": 8824
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "bytes": 2457
+        }
+      ]
+    },
+    {
+      "locale": "en",
+      "totalBytes": 116609,
+      "inlineGzipBytes": 1842,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560
+        },
+        {
+          "path": "/_next/static/chunks/webpack-74bc74a89a32bd4c.js",
+          "bytes": 1859
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "bytes": 2457
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/characters/page-b752d96d00864309.js",
+          "bytes": 8824
+        }
+      ]
+    }
+  ]
+}

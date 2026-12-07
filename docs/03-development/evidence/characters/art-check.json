@@ -1,0 +1,100 @@
+[
+  {
+    "id": "god",
+    "name": "土豆之神",
+    "palette": [
+      "#352131",
+      "#a4c76a",
+      "#cc8150",
+      "#f6bd6d"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "fry",
+    "name": "薯条仔",
+    "palette": [
+      "#352131",
+      "#db6054",
+      "#e99949",
+      "#ffd369"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "mash",
+    "name": "泥泥",
+    "palette": [
+      "#352131",
+      "#d7795f",
+      "#e6b184",
+      "#fff1c5"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "pip",
+    "name": "小不点",
+    "palette": [
+      "#352131",
+      "#a9cc85",
+      "#db865a",
+      "#ffbc74"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "yam",
+    "name": "红薯卧底",
+    "palette": [
+      "#352131",
+      "#91465f",
+      "#b97191",
+      "#ffd083"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "chip",
+    "name": "薯片姐",
+    "palette": [
+      "#352131",
+      "#dc7855",
+      "#eab04f",
+      "#ffe077"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  },
+  {
+    "id": "old",
+    "name": "老芽",
+    "palette": [
+      "#352131",
+      "#a0c47c",
+      "#ab735a",
+      "#dcb184"
+    ],
+    "pupilShapes": 2,
+    "frontAndExpressionDrawings": 5,
+    "monochrome": "#000",
+    "outerStroke": 4.6
+  }
+]

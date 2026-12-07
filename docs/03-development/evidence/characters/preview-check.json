@@ -1,0 +1,54 @@
+{
+  "deployment": "dpl_9AZsfMxALM5nZgzwkzvbbE5DyKyk",
+  "checkedAt": "2026-12-07T06:24:24.712Z",
+  "sourceCommit": "7812ae9073611b5a448660432e9365d75dfc1d26",
+  "browser": "158.0.8127.108",
+  "viewport": "1280x800",
+  "limit": 150000,
+  "views": [
+    {
+      "locale": "zh",
+      "url": "https://potato-church-character-review-l0pq1belb-super-f41d.vercel.app/zh/characters",
+      "status": 200,
+      "redirects": 0,
+      "roles": 7,
+      "authenticationCookies": 0,
+      "initialBytes": 118442,
+      "inlineGzipBytes": 1964,
+      "requestedThree": 0,
+      "assets": [
+        {
+          "file": "model-sheet",
+          "sha256": "409784f0fccb1e33a3ccb171946917fbaed1e83ff5a513c5ba2ec6d63784a0f0"
+        },
+        {
+          "file": "silhouettes",
+          "sha256": "74534cead9689e0c1ab07e79e2b26c779af89428694cd3970aff7e84d806862a"
+        }
+      ],
+      "title": "土豆剧团 · 角色预览"
+    },
+    {
+      "locale": "en",
+      "url": "https://potato-church-character-review-l0pq1belb-super-f41d.vercel.app/en/characters",
+      "status": 200,
+      "redirects": 0,
+      "roles": 7,
+      "authenticationCookies": 0,
+      "initialBytes": 118320,
+      "inlineGzipBytes": 1842,
+      "requestedThree": 0,
+      "assets": [
+        {
+          "file": "model-sheet",
+          "sha256": "409784f0fccb1e33a3ccb171946917fbaed1e83ff5a513c5ba2ec6d63784a0f0"
+        },
+        {
+          "file": "silhouettes",
+          "sha256": "74534cead9689e0c1ab07e79e2b26c779af89428694cd3970aff7e84d806862a"
+        }
+      ],
+      "title": "The Potato Cast · Potato Church"
+    }
+  ]
+}
