@@ -138,12 +138,22 @@
 .projection :global(.prologue-sprouts) { position: absolute; inset: 0; pointer-events: none; }
 .projection :global(.prologue-planet) { z-index: 2; }
 
-/* Sprout positions in the rendered still. The live scene projects its geometry onto the same controls. */
-.projection :global([data-prologue-sprout='0']) { --pin-x: 50.733%; --pin-y: 30.035%; }
-.projection :global([data-prologue-sprout='1']) { --pin-x: 41.299%; --pin-y: 38.660%; }
-.projection :global([data-prologue-sprout='2']) { --pin-x: 72.761%; --pin-y: 21.262%; }
-.projection :global([data-prologue-sprout='3']) { --pin-x: 69.456%; --pin-y: 46.335%; }
-.projection :global([data-prologue-sprout='4']) { --pin-x: 39.347%; --pin-y: 57.121%; }
+/* Positions and crop offsets from the neutral render. Live geometry projects onto these same buttons. */
+.projection :global([data-prologue-sprout='0']) {
+  --pin-x: 50.733%; --pin-y: 30.035%; --bud-left: -1.27128cqw; --bud-top: -1.83190cqw; --bud-width: 3.58852cqw;
+}
+.projection :global([data-prologue-sprout='1']) {
+  --pin-x: 41.299%; --pin-y: 38.660%; --bud-left: -1.16742cqw; --bud-top: -1.30327cqw; --bud-width: 1.91388cqw;
+}
+.projection :global([data-prologue-sprout='2']) {
+  --pin-x: 72.761%; --pin-y: 21.262%; --bud-left: -.57200cqw; --bud-top: -2.09781cqw; --bud-width: 1.25598cqw;
+}
+.projection :global([data-prologue-sprout='3']) {
+  --pin-x: 69.456%; --pin-y: 46.335%; --bud-left: -.19763cqw; --bud-top: -1.43615cqw; --bud-width: 1.31579cqw;
+}
+.projection :global([data-prologue-sprout='4']) {
+  --pin-x: 39.347%; --pin-y: 57.121%; --bud-left: -1.30872cqw; --bud-top: -1.76487cqw; --bud-width: 2.69139cqw;
+}
 
 .projection :global([data-prologue-sprout]) {
   position: absolute;
@@ -159,17 +169,21 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   opacity: var(--orbit-hud, 1);
+  -webkit-tap-highlight-color: transparent;
 }
 
-.projection :global(.prologue-spark) {
-  width: 9px;
-  height: 11px;
-  background: #fff4c2;
-  clip-path: polygon(50% 0,65% 37%,100% 50%,65% 64%,50% 100%,35% 64%,0 50%,35% 37%);
-  opacity: .83;
+.projection :global(.prologue-still-bud) {
+  inset: calc(50% + var(--bud-top)) auto auto calc(50% + var(--bud-left));
+  width: var(--bud-width);
+  height: auto;
+  max-width: none;
+  pointer-events: none;
 }
 
-.prologue[data-prologue-motion='moving'] :global(.prologue-spark) { display: none; }
+[data-prologue-motion='moving'] .projection :global(.prologue-still-bud) {
+  animation: give-way 240ms ease-out both;
+}
+
 .projection :global([data-prologue-sprout]:is(:focus-visible, :hover)) { opacity: 1; z-index: 2; }
 
 .projection :global(.prologue-whisper) {
@@ -221,6 +235,9 @@
   max-height: min(68svh, 440px);
   overflow: auto;
   padding: 0 20px 0 1px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   color: #f9eddb;
   text-shadow: 0 2px 10px #100d0b;
   pointer-events: auto;

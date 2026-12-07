@@ -83,7 +83,9 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
           data-sprout={index} data-prologue-sprout={prologue ? index : undefined}
           aria-pressed={card.id === item.id && (!prologue || expanded)} aria-controls="sprout-card"
           aria-label={(en ? 'Sprout ' : '芽点 ') + (index + 1) + ' · ' + item.subject}>
-          <span className={prologue ? 'prologue-spark' : 'spud-sprout-dot'} aria-hidden="true"/>
+          {prologue ? <img className="prologue-still-bud" src={'/art/prologue/orbital-bud-' + index + '.webp'}
+            alt="" draggable={false}/>
+            : <span className="spud-sprout-dot" aria-hidden="true"/>}
           <span className={prologue ? 'prologue-whisper' : 'spud-bubble'}
             aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
         </button>)}

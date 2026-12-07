@@ -165,13 +165,13 @@ export function Prologue({locale,items,initial,unavailable}: {
       <section id="orbit" className={styles.orbit} aria-labelledby="prologue-title">
         <div className={styles.beat}>
           <div className={styles.projection}>
-            <img ref={poster} className={styles.poster} src={art + 'orbital-still.webp'} alt=""
+            <img ref={poster} className={styles.poster} src={art + 'orbital-surface.webp'} alt=""
               width={1672} height={941} fetchPriority="high" draggable={false}/>
             <Planet prologue items={items} locale={locale} initial={initial} unavailable={unavailable}/>
           </div>
           <p className="museum-visually-hidden">{en ?
-            'A potato hangs in space. Its glowing shoots hold theories you can open.' :
-            '一颗大土豆悬在星空里。每个发亮的芽点都有一条可以打开的歪理。'}</p>
+            'A potato hangs in space. Each sprout holds a theory you can open.' :
+            '一颗大土豆悬在星空里。每颗芽都有一条可以打开的歪理。'}</p>
           <div className={styles.title}>
             <h1 id="prologue-title">{en ? 'Everything is a potato.' : '万物皆是土豆。'}</h1>
             <span className={styles.discovery}>{en ? 'Touch a sprout' : '碰一碰芽'}</span>

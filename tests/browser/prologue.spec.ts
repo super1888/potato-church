@@ -25,7 +25,8 @@ test('芽的位置随立体星球转动，悬停时停稳并展开无框歪理',
   const whisper = sprout.locator('.prologue-whisper');
   await expect(whisper).toBeVisible();
   await expect(whisper).toHaveCSS('opacity','1');
-  await expect(sprout.locator('.prologue-spark')).toBeHidden();
+  await expect(sprout.locator('.prologue-spark,.spud-sprout-dot')).toHaveCount(0);
+  await expect(sprout.locator('.prologue-still-bud')).toHaveCSS('opacity','0');
   const held = await position();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await position()).toEqual(held);
@@ -98,8 +99,17 @@ for (const fallback of ['减少动态效果','无 WebGL'] as const) {
     await page.goto('/zh?preview=prologue',{waitUntil:'networkidle'});
     await expect(page.locator('[data-prologue]')).toHaveAttribute('data-prologue-motion','static');
     await expect(page.locator('canvas')).toHaveCount(0);
-    await page.getByRole('button',{name:/芽点 1/}).press('Enter');
-    await expect(page.getByTestId('featured-card')).toBeVisible();
+    const sprouts = page.locator('[data-prologue-sprout]');
+    await expect(page.locator('.prologue-spark,.spud-sprout-dot')).toHaveCount(0);
+    await expect(page.locator('.prologue-still-bud')).toHaveCount(await sprouts.count());
+    await expect.poll(() => page.locator('.prologue-still-bud').evaluateAll(images =>
+      images.every(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
+    const eye = await sprouts.first().getAttribute('value');
+    await page.goto('/zh?preview=prologue&eye=' + eye);
+    const opened = page.getByTestId('featured-card');
+    await expect(opened).toBeVisible();
+    await expect(opened).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+    await expect(opened).toHaveCSS('border-top-width','0px');
     await page.getByRole('button',{name:'合上歪理卡'}).press('Enter');
     await page.getByRole('link',{name:'跳到地面提问'}).press('Enter');
     await page.keyboard.press('Tab');
