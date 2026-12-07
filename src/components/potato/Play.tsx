@@ -2,26 +2,22 @@
 
 import {useEffect,useRef,useState,type MouseEvent} from 'react';
 import {Art} from './Art';
-import {questions} from './questions';
+import {useGodQuestions} from './useGodQuestions';
 import {blankDraft,draftKey,fields,readDraft,writeDraftRevision,type Locale} from '@/src/components/composer/draft';
 
 type PlayProps = {locale:Locale};
 
 export function AskGod({locale}:PlayProps) {
   const en = locale === 'en';
-  const [batch,setBatch] = useState(0);
-  const [answer,setAnswer] = useState<number|null>(null);
-  const [reaction,setReaction] = useState(0);
-  const picks = questions.slice(batch * 3,batch * 3 + 3);
+  const {answer,picks,reaction,ask,next} = useGodQuestions();
   return <div className="spud-scene-inner spud-god-inner">
     <div className="spud-copy">
       <p className="spud-kicker"><span aria-hidden="true">✦</span> {en ? 'The Potato God arrives' : '土豆之神降临'}</p>
       <h2 id="god-title">{en ? <>Go on.<br/>Ask the god.</> : <>问吧，<br/>祂可认真了。</>}</h2>
       <p>{en ? 'Pick a little potato’s question.' : '点一只小土豆，听祂怎么说。'}</p>
-      <button className="spud-btn spud-btn--outline" type="button" onClick={() => {
-        setBatch((batch + 1) % (questions.length / 3));
-        setAnswer(null);
-      }}>{en ? 'New questions' : '换三个问题'} <span aria-hidden="true">⟳</span></button>
+      <button className="spud-btn spud-btn--outline" type="button" onClick={next}>
+        {en ? 'New questions' : '换三个问题'} <span aria-hidden="true">⟳</span>
+      </button>
       <div className="spud-answer" role="status" aria-live="polite">
         {answer !== null && <>
           <span>{en ? 'Potato God · AI-generated script' : '土豆之神 · AI 生成的预写台词'}</span>
@@ -32,7 +28,7 @@ export function AskGod({locale}:PlayProps) {
     <Art scene="god" pose={reaction}>
       <div className="spud-questions">
         {picks.map((question,index) => <button type="button" key={question[0]}
-          aria-pressed={answer === index} onClick={() => {setAnswer(index);setReaction(value => value + 1);}}>
+          aria-pressed={answer === index} onClick={() => ask(index)}>
           {question[en ? 2 : 0]}
         </button>)}
       </div>

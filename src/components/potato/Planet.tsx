@@ -10,8 +10,8 @@ export type SproutWork = {
   translated:boolean; sample?:boolean;
 };
 
-export function Planet({items,locale,initial,unavailable}: {
-  items:SproutWork[]; locale:Locale; initial?:string; unavailable:boolean;
+export function Planet({items,locale,initial,unavailable,prologue = false}: {
+  items:SproutWork[]; locale:Locale; initial?:string; unavailable:boolean; prologue?:boolean;
 }) {
   const en = locale === 'en';
   const base = '/' + locale;
@@ -20,6 +20,8 @@ export function Planet({items,locale,initial,unavailable}: {
   const [load,setLoad] = useState<'ready'|'waiting'|'error'>('ready');
   const active = useRef<AbortController|null>(null);
   const details = useRef<HTMLElement>(null);
+  const collection = useRef<HTMLFormElement>(null);
+  const lastPin = useRef<HTMLButtonElement|null>(null);
   const focusCard = useRef(false);
   useEffect(() => () => active.current?.abort(),[]);
   useEffect(() => {
@@ -37,6 +39,7 @@ export function Planet({items,locale,initial,unavailable}: {
     const item = items.find(option => option.id === button?.value);
     if (!item) return;
     event.preventDefault();
+    lastPin.current = button;
     active.current?.abort();
     const url = new URL(location.href);
     url.searchParams.set('eye',item.id);
@@ -74,27 +77,44 @@ export function Planet({items,locale,initial,unavailable}: {
   }
 
   const source = base + '/works/' + card.id;
-  return <div className="spud-planet">
-    <p className="spud-orbit-hint"><span aria-hidden="true">✦</span> {en ? 'Poke a sprout. Get a theory.' : '戳一下会亮的芽'}</p>
-    <Art scene="universe">
-      <form className="spud-sprouts" method="get" action={base} onSubmit={select}>
+  const pins = <form ref={collection} className={prologue ? 'prologue-sprouts' : 'spud-sprouts'} method="get" action={base} onSubmit={select}>
+        {prologue && <input type="hidden" name="preview" value="prologue"/>}
         {items.map((item,index) => <button key={item.id} type="submit" value={item.id} name="eye"
-          data-sprout={index} aria-pressed={card.id === item.id} aria-controls="sprout-card"
+          data-sprout={index} data-prologue-sprout={prologue ? index : undefined}
+          aria-pressed={card.id === item.id} aria-controls="sprout-card"
           aria-label={(en ? 'Sprout ' : '芽点 ') + (index + 1) + ' · ' + item.subject}>
           <span className="spud-sprout-dot" aria-hidden="true"/>
           <span className="spud-bubble" aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
         </button>)}
       </form>
-    </Art>
-    <article id="sprout-card" className="spud-orbit-card" data-testid="featured-card" tabIndex={-1}
+  function closeCard() {
+    active.current?.abort();
+    focusCard.current = false;
+    setExpanded(false);
+    const url = new URL(location.href);
+    url.searchParams.delete('eye');
+    history.replaceState(history.state,'',url);
+    const trigger = lastPin.current ?? collection.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    trigger?.focus({preventScroll:true});
+  }
+
+  return <div className={prologue ? 'prologue-planet' : 'spud-planet'}>
+    {prologue ? pins : <>
+      <p className="spud-orbit-hint"><span aria-hidden="true">✦</span> {en ? 'Poke a sprout. Get a theory.' : '戳一下会亮的芽'}</p>
+      <Art scene="universe">{pins}</Art>
+    </>}
+    <article id="sprout-card" className={prologue ? 'prologue-card' : 'spud-orbit-card'} data-testid="featured-card" tabIndex={-1}
+      hidden={prologue && !expanded} onKeyDown={prologue ? event => {if (event.key === 'Escape') closeCard();} : undefined}
       aria-labelledby="sprout-title" ref={details} data-expanded={expanded}>
+      {prologue && <button className="prologue-card-close" type="button" onClick={closeCard}
+        aria-label={en ? 'Close the theory' : '合上歪理卡'}>×</button>}
       <div className="spud-orbit-tag"><span aria-hidden="true">✷</span> {unavailable ?
         en ? 'Offline · house example' : '离线 · 站方示例' :
         card.sample ? en ? 'House example' : '站方示例' : en ? 'A potato theory' : '一条土豆歪理'}</div>
       <h2 id="sprout-title" lang={card.locale}>{card.conclusion}</h2>
       {load === 'waiting' && <p role="status">{en ? 'Turning the card over…' : '等一下，卡片翻过来了……'}</p>}
       {load === 'error' && <p role="status">{en ? 'This sprout is quiet for now.' : '这颗芽暂时没话说。'}{' '}
-        <a href={base + '?eye=' + card.id}>{en ? 'Try again' : '再戳一次'}</a></p>}
+        <a href={base + '?' + (prologue ? 'preview=prologue&' : '') + 'eye=' + card.id}>{en ? 'Try again' : '再戳一次'}</a></p>}
       {load === 'ready' && <>
         {card.reason && <p className="spud-orbit-reason" lang={card.locale}>{card.reason}</p>}
         <p className="spud-orbit-credit">{en ? 'By' : '作者'} · <span lang={card.originalLocale}>{card.originalCredit}</span>

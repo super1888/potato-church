@@ -9,6 +9,7 @@ import {RecheckPublicHistory} from '@/src/components/atlas/RecheckPublicHistory'
 import {Art, StoryMotion} from '@/src/components/potato/Art';
 import {Planet, type SproutWork} from '@/src/components/potato/Planet';
 import {AskGod, CardPlay, CookPlay, GrowPlay, ReplyPlay} from '@/src/components/potato/Play';
+import {Prologue} from '@/src/components/potato/prologue/Prologue';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,9 +44,9 @@ export async function generateMetadata({params}: {params: Promise<{locale: strin
 
 export default async function Home({params,searchParams}: {
   params: Promise<{locale: string}>;
-  searchParams: Promise<{eye?: string; withdrawn?:string}>;
+  searchParams: Promise<{eye?: string; withdrawn?:string; preview?:string}>;
 }) {
-  const [{locale},{eye,withdrawn}] = await Promise.all([params,searchParams]);
+  const [{locale},{eye,withdrawn,preview}] = await Promise.all([params,searchParams]);
   if (locale !== 'zh' && locale !== 'en') notFound();
   const en = locale === 'en';
   const base = '/' + locale;
@@ -65,6 +66,12 @@ export default async function Home({params,searchParams}: {
     locale, translated:en, sample:true,
   }));
   const selected = items.find(item => item.id === eye);
+  if (preview === 'prologue') {
+    return <>
+      <RecheckPublicHistory/>
+      <Prologue locale={locale} items={items} initial={selected?.id} unavailable={read === null}/>
+    </>;
+  }
   const languageSuffix = selected ? '?eye=' + selected.id : '';
   const ranks = Array.from({length:10},(_,index) => contributionTitle(index + 1,locale));
 
