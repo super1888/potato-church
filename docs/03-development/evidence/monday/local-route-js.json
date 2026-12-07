@@ -1,0 +1,114 @@
+{
+  "browser": "158.0.8127.108",
+  "limit": 150000,
+  "viewport": "1280x800",
+  "method": "Cold Chromium visits to the local production build. Actual compressed JS and gzip-estimated inline JS.",
+  "measurements": [
+    {
+      "locale": "zh",
+      "totalBytes": 109591,
+      "inlineGzipBytes": 1623,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "bytes": 1868
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/monday/page-f33be43c381096ea.js",
+          "bytes": 2016
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "bytes": 2457
+        }
+      ],
+      "images": [
+        {
+          "path": "/art/monday/empty-plate.webp",
+          "bytes": 7756
+        },
+        {
+          "path": "/art/monday/skin.webp",
+          "bytes": 4792
+        },
+        {
+          "path": "/art/monday/cut.webp",
+          "bytes": 3674
+        },
+        {
+          "path": "/art/monday/turned-plate.webp",
+          "bytes": 8276
+        },
+        {
+          "path": "/art/monday/painting.webp",
+          "bytes": 184164
+        }
+      ]
+    },
+    {
+      "locale": "en",
+      "totalBytes": 109490,
+      "inlineGzipBytes": 1522,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "bytes": 1868
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/monday/page-f33be43c381096ea.js",
+          "bytes": 2016
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "bytes": 2457
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359
+        }
+      ],
+      "images": [
+        {
+          "path": "/art/monday/empty-plate.webp",
+          "bytes": 7756
+        },
+        {
+          "path": "/art/monday/skin.webp",
+          "bytes": 4792
+        },
+        {
+          "path": "/art/monday/cut.webp",
+          "bytes": 3674
+        },
+        {
+          "path": "/art/monday/turned-plate.webp",
+          "bytes": 8276
+        },
+        {
+          "path": "/art/monday/painting.webp",
+          "bytes": 184164
+        }
+      ]
+    }
+  ]
+}

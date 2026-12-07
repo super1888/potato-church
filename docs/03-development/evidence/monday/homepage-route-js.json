@@ -1,0 +1,182 @@
+{
+  "clientScriptsCheckedForSdk": 78,
+  "buildId": "d0WAenZUTrrB3u_SbzS04",
+  "browser": "158.0.8127.108",
+  "viewport": "1280×800 CSS px",
+  "limitBytes": 150000,
+  "postgresMigrations": [
+    "202612010001_s1_works.sql",
+    "202612010002_s1_rights_intake.sql",
+    "202612010003_s1_editorial.sql",
+    "202612010004_s1_evidence_sources.sql",
+    "202612010005_s1_otp_dispatches.sql",
+    "202612010006_s2_community.sql",
+    "202612010007_s2_publications.sql",
+    "202612010008_s2_intents.sql",
+    "202612010009_s2_independent_review.sql",
+    "202612010010_s2_duo_publication_repair.sql",
+    "202612010011_official_inscriptions.sql",
+    "202612010012_s3_ai_budget_config.sql",
+    "202612010013_s3_ai_jobs.sql",
+    "202612010014_shrine_versions.sql",
+    "202612010015_shrine_sources.sql",
+    "202612010016_private_exports.sql",
+    "202612010017_ticket_export_lifecycle.sql",
+    "202612010018_ticket_export_attempts.sql",
+    "202612010019_kitchen.sql",
+    "202612010020_private_recipe_media.sql",
+    "202612010021_kitchen_wish_review.sql",
+    "202612010022_recipe_media_lifecycle.sql",
+    "202612010023_s7_contribution_data.sql",
+    "202612010024_s7_contribution_service.sql",
+    "202612010025_s7_independent_feature_and_disputes.sql",
+    "202612010026_s7_work_disputes_and_rank_gate.sql"
+  ],
+  "method": "Production next start on loopback. Fresh Chromium context per locale with CDP network cache disabled. Resource Timing records all external .js through network idle. Required initial scripts and any script fetched before the post-paint Three.js import count toward the initial cap. Later non-document scripts are reported separately only after confirming first paint precedes the Three.js request. Inline hydration is estimated using Node gzip.",
+  "measurements": [
+    {
+      "locale": "zh",
+      "externalBytes": 114877,
+      "inlineGzipBytes": 3299,
+      "inlineRawBytes": 12565,
+      "totalBytes": 118176,
+      "sceneGzipBytes": 142834,
+      "firstContentfulPaint": 64,
+      "sceneRequested": 84.30000019073486,
+      "sceneReady": 118.40000009536743,
+      "sceneFiles": [
+        "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+        "/_next/static/chunks/bd904a5c.9eef51e591472b71.js",
+        "/_next/static/chunks/1094.c2c637f27275701c.js"
+      ],
+      "files": [
+        {
+          "path": "/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "encodedBytes": 1868,
+          "started": 8.600000381469727,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "encodedBytes": 46708,
+          "started": 8.600000381469727,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "encodedBytes": 54359,
+          "started": 8.600000381469727,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "encodedBytes": 560,
+          "started": 8.700000286102295,
+          "encoding": "identity"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "encodedBytes": 2457,
+          "started": 8.700000286102295,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-c23eb61cbf6a5e17.js",
+          "encodedBytes": 8925,
+          "started": 8.700000286102295,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "encodedBytes": 81721,
+          "started": 84.7000002861023,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/bd904a5c.9eef51e591472b71.js",
+          "encodedBytes": 54663,
+          "started": 84.80000019073486,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1094.c2c637f27275701c.js",
+          "encodedBytes": 6450,
+          "started": 84.90000009536743,
+          "encoding": "gzip"
+        }
+      ]
+    },
+    {
+      "locale": "en",
+      "externalBytes": 114877,
+      "inlineGzipBytes": 3066,
+      "inlineRawBytes": 12656,
+      "totalBytes": 117943,
+      "sceneGzipBytes": 142834,
+      "firstContentfulPaint": 44,
+      "sceneRequested": 80.10000038146973,
+      "sceneReady": 112.60000038146973,
+      "sceneFiles": [
+        "/_next/static/chunks/bd904a5c.9eef51e591472b71.js",
+        "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+        "/_next/static/chunks/1094.c2c637f27275701c.js"
+      ],
+      "files": [
+        {
+          "path": "/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "encodedBytes": 1868,
+          "started": 6.400000095367432,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "encodedBytes": 54359,
+          "started": 6.400000095367432,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "encodedBytes": 46708,
+          "started": 6.400000095367432,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "encodedBytes": 560,
+          "started": 6.5,
+          "encoding": "identity"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-b1c0d1a052ba683b.js",
+          "encodedBytes": 2457,
+          "started": 6.5,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-c23eb61cbf6a5e17.js",
+          "encodedBytes": 8925,
+          "started": 6.5,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/bd904a5c.9eef51e591472b71.js",
+          "encodedBytes": 54663,
+          "started": 80.5,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "encodedBytes": 81721,
+          "started": 80.5,
+          "encoding": "gzip"
+        },
+        {
+          "path": "/_next/static/chunks/1094.c2c637f27275701c.js",
+          "encodedBytes": 6450,
+          "started": 80.60000038146973,
+          "encoding": "gzip"
+        }
+      ]
+    }
+  ]
+}

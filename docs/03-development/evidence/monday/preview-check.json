@@ -1,0 +1,166 @@
+{
+  "sourceCommit": "d8580280c48c409c5aa04c3ffa8c228093d515b6",
+  "browser": "158.0.8127.108",
+  "limit": 150000,
+  "method": "Fresh Chrome contexts through a local proxy. No login cookies or bypass query. Cache disabled by CDP. Actual compressed external JS plus gzip-estimated inline JS. Vercel feedback responded HTTP 204 with zero JS bytes.",
+  "visits": [
+    {
+      "locale": "zh",
+      "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/zh/monday",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "httpStatus": 200,
+      "redirects": 0,
+      "totalBytes": 111039,
+      "inlineGzipBytes": 1624,
+      "imageBytes": 208662,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "bytes": 2123,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/monday/page-13fcb6393e19a2bb.js",
+          "bytes": 2113,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-a1ddc8b70411750f.js",
+          "bytes": 2557,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "status": 204
+        }
+      ],
+      "requested3d": 0
+    },
+    {
+      "locale": "en",
+      "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/en/monday",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "httpStatus": 200,
+      "redirects": 0,
+      "totalBytes": 110939,
+      "inlineGzipBytes": 1524,
+      "imageBytes": 208662,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "bytes": 2123,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/monday/page-13fcb6393e19a2bb.js",
+          "bytes": 2113,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-a1ddc8b70411750f.js",
+          "bytes": 2557,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "status": 204
+        }
+      ],
+      "requested3d": 0
+    },
+    {
+      "locale": "zh",
+      "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/zh/monday",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "httpStatus": 200,
+      "redirects": 0,
+      "totalBytes": 111039,
+      "inlineGzipBytes": 1624,
+      "imageBytes": 109018,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/webpack-a048e134cd231b07.js",
+          "bytes": 2123,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/monday/page-13fcb6393e19a2bb.js",
+          "bytes": 2113,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-a1ddc8b70411750f.js",
+          "bytes": 2557,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-qwfjwq6mo-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "status": 204
+        }
+      ],
+      "requested3d": 0
+    }
+  ],
+  "verified": [
+    "Chinese pointer turn and reveal",
+    "English keyboard turn and reset",
+    "390 px simulated touch with reduced motion"
+  ]
+}
