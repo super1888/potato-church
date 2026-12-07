@@ -1,0 +1,63 @@
+{
+  "commit": "e5a90a311f2309b380a454db6cc65f3c9447e4ce",
+  "browser": "158.0.8127.108",
+  "checks": [
+    {
+      "motion": "moving",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "address": "https://potato-church-character-review-oqs0nrcrt-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001",
+      "status": 200,
+      "redirects": 0,
+      "areaBackground": "rgba(0, 0, 0, 0)",
+      "border": "0px",
+      "panelShadow": "none",
+      "rings": 0,
+      "buds": 3,
+      "staticImages": 3,
+      "frames": 1,
+      "width": 390,
+      "reopen": true
+    },
+    {
+      "motion": "static",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "address": "https://potato-church-character-review-oqs0nrcrt-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001",
+      "status": 200,
+      "redirects": 0,
+      "areaBackground": "rgba(0, 0, 0, 0)",
+      "border": "0px",
+      "panelShadow": "none",
+      "rings": 0,
+      "buds": 3,
+      "staticImages": 3,
+      "frames": 0,
+      "width": 390,
+      "reopen": true
+    },
+    {
+      "motion": "moving",
+      "viewport": {
+        "width": 462,
+        "height": 844
+      },
+      "address": "https://potato-church-character-review-oqs0nrcrt-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001",
+      "status": 200,
+      "redirects": 0,
+      "areaBackground": "rgba(0, 0, 0, 0)",
+      "border": "0px",
+      "panelShadow": "none",
+      "rings": 0,
+      "buds": 3,
+      "staticImages": 3,
+      "frames": 1,
+      "width": 462,
+      "reopen": true
+    }
+  ]
+}

@@ -2,6 +2,14 @@
 
 2026-12-07 · 首页序幕交互复审
 
+## 截图补验
+
+用截图里的「月球是一颗土豆」直接进入展开态。实时和静态场景都用绿芽作为点击目标，米色框已换成画面中的正文。静帧按实际条数叠加从同一场景渲染的芽，缺少 WebGL 或开启减弱动效时也可收起并重新点开。[免登录直达同一条歪理](https://potato-church-character-review-oqs0nrcrt-super-f41d.vercel.app/zh?preview=prologue&eye=51e10000-0000-4000-8000-000000000001)
+
+390 px 实时与静态，以及 462 px 实时浏览器均返回 HTTP 200、零重定向。三次检查都确认页面有三个芽，圆点标记为零，正文区域背景透明、边线和投影为零。四条工程命令通过，共 151 项模块与数据库测试、51 项浏览器测试。本地中文和英文首屏压缩 JS 分别为 119,988 B 和 119,866 B，Three.js 与场景代码另计 143,695 B。实现提交为 `e5a90a311f2309b380a454db6cc65f3c9447e4ce`。[462 px 打开态](evidence/buds/opened-462-detail.jpg) · [390 px 静态打开态](evidence/buds/opened-390-static.jpg) · [线上核对](evidence/buds/preview-check.json) · [首屏测量](evidence/buds/local-route-js.json)
+
+## 立体星球与对白
+
 鼠标在星球上方移动，星球会慢慢转动，表面的凹陷和光线随角度变化。靠近一颗芽时，星球先稳住，芽从凹口探出来，叶子打开。点击后，少量细尘散开，歪理从画面的暗处出现。落地后，问题贴近各自的小土豆，神低头回应，再出现字幕。[中文免登录预览](https://potato-church-character-review-apfx3gve2-super-f41d.vercel.app/zh?preview=prologue) · [英文预览](https://potato-church-character-review-apfx3gve2-super-f41d.vercel.app/en?preview=prologue)
 
 - [1280 px 交互与滚动实录](evidence/orbit/orbit-1280.webm)

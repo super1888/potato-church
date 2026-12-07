@@ -1,0 +1,130 @@
+{
+  "browser": "158.0.8127.108",
+  "viewport": "1280x800",
+  "limit": 150000,
+  "method": "Cold Chromium visits to the production build. External compressed scripts and gzip-estimated inline scripts.",
+  "measurements": [
+    {
+      "locale": "zh",
+      "totalBytes": 119988,
+      "inlineGzipBytes": 2274,
+      "lazyBytes": 143695,
+      "firstPaint": 120,
+      "sceneRequest": 174.89999961853027,
+      "sceneReady": 470.59999990463257,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/webpack-9c743c97cf3284e5.js",
+          "bytes": 1898,
+          "start": 60.09999990463257
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359,
+          "start": 60.09999990463257
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708,
+          "start": 60.19999980926514
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560,
+          "start": 60.299999713897705
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-d9c1368dcbca40d1.js",
+          "bytes": 2458,
+          "start": 60.299999713897705
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-77d449eec0a79f85.js",
+          "bytes": 11731,
+          "start": 60.299999713897705
+        },
+        {
+          "path": "/_next/static/chunks/bd904a5c.93a0fd4f484281d7.js",
+          "bytes": 55784,
+          "start": 175.89999961853027
+        },
+        {
+          "path": "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 81721,
+          "start": 176
+        },
+        {
+          "path": "/_next/static/chunks/3346.75a90f5ed206da44.js",
+          "bytes": 6190,
+          "start": 176.19999980926514
+        }
+      ],
+      "lazyPaths": [
+        "/_next/static/chunks/bd904a5c.93a0fd4f484281d7.js",
+        "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+        "/_next/static/chunks/3346.75a90f5ed206da44.js"
+      ]
+    },
+    {
+      "locale": "en",
+      "totalBytes": 119866,
+      "inlineGzipBytes": 2152,
+      "lazyBytes": 143695,
+      "firstPaint": 92,
+      "sceneRequest": 133.40000009536743,
+      "sceneReady": 420.80000019073486,
+      "scripts": [
+        {
+          "path": "/_next/static/chunks/webpack-9c743c97cf3284e5.js",
+          "bytes": 1898,
+          "start": 18.5
+        },
+        {
+          "path": "/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46708,
+          "start": 18.5
+        },
+        {
+          "path": "/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 54359,
+          "start": 18.5
+        },
+        {
+          "path": "/_next/static/chunks/main-app-196d01dbd2521dda.js",
+          "bytes": 560,
+          "start": 18.59999990463257
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/page-77d449eec0a79f85.js",
+          "bytes": 11731,
+          "start": 18.59999990463257
+        },
+        {
+          "path": "/_next/static/chunks/app/%5Blocale%5D/layout-d9c1368dcbca40d1.js",
+          "bytes": 2458,
+          "start": 18.59999990463257
+        },
+        {
+          "path": "/_next/static/chunks/bd904a5c.93a0fd4f484281d7.js",
+          "bytes": 55784,
+          "start": 134.30000019073486
+        },
+        {
+          "path": "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 81721,
+          "start": 134.5
+        },
+        {
+          "path": "/_next/static/chunks/3346.75a90f5ed206da44.js",
+          "bytes": 6190,
+          "start": 134.59999990463257
+        }
+      ],
+      "lazyPaths": [
+        "/_next/static/chunks/bd904a5c.93a0fd4f484281d7.js",
+        "/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+        "/_next/static/chunks/3346.75a90f5ed206da44.js"
+      ]
+    }
+  ]
+}
