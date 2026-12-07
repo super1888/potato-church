@@ -3,6 +3,7 @@
 import {useEffect,useRef} from 'react';
 import {Planet,type SproutWork} from '../Planet';
 import {useGodQuestions} from '../useGodQuestions';
+import {orbitArt} from './orbit-art';
 import styles from './prologue.module.css';
 
 const art = '/art/prologue/';
@@ -165,8 +166,8 @@ export function Prologue({locale,items,initial,unavailable}: {
       <section id="orbit" className={styles.orbit} aria-labelledby="prologue-title">
         <div className={styles.beat}>
           <div className={styles.projection}>
-            <img ref={poster} className={styles.poster} src={art + 'orbital-surface.webp'} alt=""
-              width={1672} height={941} fetchPriority="high" draggable={false}/>
+            <img ref={poster} className={styles.poster} src={orbitArt.poster} alt=""
+              width={orbitArt.width} height={orbitArt.height} fetchPriority="high" draggable={false}/>
             <Planet prologue items={items} locale={locale} initial={initial} unavailable={unavailable}/>
           </div>
           <p className="museum-visually-hidden">{en ?

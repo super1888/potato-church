@@ -138,27 +138,10 @@
 .projection :global(.prologue-sprouts) { position: absolute; inset: 0; pointer-events: none; }
 .projection :global(.prologue-planet) { z-index: 2; }
 
-/* Positions and crop offsets from the neutral render. Live geometry projects onto these same buttons. */
-.projection :global([data-prologue-sprout='0']) {
-  --pin-x: 50.733%; --pin-y: 30.035%; --bud-left: -1.27128cqw; --bud-top: -1.83190cqw; --bud-width: 3.58852cqw;
-}
-.projection :global([data-prologue-sprout='1']) {
-  --pin-x: 41.299%; --pin-y: 38.660%; --bud-left: -1.16742cqw; --bud-top: -1.30327cqw; --bud-width: 1.91388cqw;
-}
-.projection :global([data-prologue-sprout='2']) {
-  --pin-x: 72.761%; --pin-y: 21.262%; --bud-left: -.57200cqw; --bud-top: -2.09781cqw; --bud-width: 1.25598cqw;
-}
-.projection :global([data-prologue-sprout='3']) {
-  --pin-x: 69.456%; --pin-y: 46.335%; --bud-left: -.19763cqw; --bud-top: -1.43615cqw; --bud-width: 1.31579cqw;
-}
-.projection :global([data-prologue-sprout='4']) {
-  --pin-x: 39.347%; --pin-y: 57.121%; --bud-left: -1.30872cqw; --bud-top: -1.76487cqw; --bud-width: 2.69139cqw;
-}
-
 .projection :global([data-prologue-sprout]) {
   position: absolute;
-  left: var(--pin-x);
-  top: var(--pin-y);
+  left: var(--pin-x, var(--pin-still-x));
+  top: var(--pin-y, var(--pin-still-y));
   width: 52px;
   height: 52px;
   display: grid;
@@ -170,18 +153,6 @@
   transform: translate(-50%, -50%);
   opacity: var(--orbit-hud, 1);
   -webkit-tap-highlight-color: transparent;
-}
-
-.projection :global(.prologue-still-bud) {
-  inset: calc(50% + var(--bud-top)) auto auto calc(50% + var(--bud-left));
-  width: var(--bud-width);
-  height: auto;
-  max-width: none;
-  pointer-events: none;
-}
-
-[data-prologue-motion='moving'] .projection :global(.prologue-still-bud) {
-  animation: give-way 240ms ease-out both;
 }
 
 .projection :global([data-prologue-sprout]:is(:focus-visible, :hover)) { opacity: 1; z-index: 2; }

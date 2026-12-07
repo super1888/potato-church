@@ -5,7 +5,7 @@ import {fitsViewport, origin, test} from './support';
 
 test.use({launchOptions:{args:['--enable-unsafe-swiftshader'],ignoreDefaultArgs:['--disable-back-forward-cache']}});
 
-test('芽的位置随立体星球转动，悬停时停稳并展开无框歪理', async ({page}) => {
+test('原画里的芽随镜头移动，悬停后能展开无框歪理', async ({page}) => {
   await page.goto('/zh?preview=prologue');
   await expect(page.locator('[data-prologue]')).toHaveAttribute('data-prologue-motion','moving');
   const sprout = page.getByRole('button',{name:/芽点 1/});
@@ -25,8 +25,7 @@ test('芽的位置随立体星球转动，悬停时停稳并展开无框歪理',
   const whisper = sprout.locator('.prologue-whisper');
   await expect(whisper).toBeVisible();
   await expect(whisper).toHaveCSS('opacity','1');
-  await expect(sprout.locator('.prologue-spark,.spud-sprout-dot')).toHaveCount(0);
-  await expect(sprout.locator('.prologue-still-bud')).toHaveCSS('opacity','0');
+  await expect(sprout.locator('.prologue-spark,.spud-sprout-dot,.prologue-still-bud')).toHaveCount(0);
   const held = await position();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await position()).toEqual(held);
@@ -101,9 +100,8 @@ for (const fallback of ['减少动态效果','无 WebGL'] as const) {
     await expect(page.locator('canvas')).toHaveCount(0);
     const sprouts = page.locator('[data-prologue-sprout]');
     await expect(page.locator('.prologue-spark,.spud-sprout-dot')).toHaveCount(0);
-    await expect(page.locator('.prologue-still-bud')).toHaveCount(await sprouts.count());
-    await expect.poll(() => page.locator('.prologue-still-bud').evaluateAll(images =>
-      images.every(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
+    await expect(page.locator('#orbit img[fetchpriority="high"]')).toHaveAttribute('src','/art/prologue/orbit.webp');
+    await expect.poll(() => sprouts.first().evaluate(button => button.style.getPropertyValue('--pin-still-x'))).not.toBe('');
     const eye = await sprouts.first().getAttribute('value');
     await page.goto('/zh?preview=prologue&eye=' + eye);
     const opened = page.getByTestId('featured-card');

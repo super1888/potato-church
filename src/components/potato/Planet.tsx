@@ -1,8 +1,9 @@
 'use client';
 
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type FormEvent} from 'react';
 import {Art} from './Art';
 import type {Locale} from '@/src/components/composer/draft';
+import {orbitArt} from './prologue/orbit-art';
 
 export type SproutWork = {
   id:string; subject:string; conclusion:string; reason?:string;
@@ -79,16 +80,21 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
   const source = base + '/works/' + card.id;
   const pins = <form ref={collection} className={prologue ? 'prologue-sprouts' : 'spud-sprouts'} method="get" action={base} onSubmit={select}>
         {prologue && <input type="hidden" name="preview" value="prologue"/>}
-        {items.map((item,index) => <button key={item.id} type="submit" value={item.id} name="eye"
-          data-sprout={index} data-prologue-sprout={prologue ? index : undefined}
-          aria-pressed={card.id === item.id && (!prologue || expanded)} aria-controls="sprout-card"
-          aria-label={(en ? 'Sprout ' : '芽点 ') + (index + 1) + ' · ' + item.subject}>
-          {prologue ? <img className="prologue-still-bud" src={'/art/prologue/orbital-bud-' + index + '.webp'}
-            alt="" draggable={false}/>
-            : <span className="spud-sprout-dot" aria-hidden="true"/>}
-          <span className={prologue ? 'prologue-whisper' : 'spud-bubble'}
-            aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
-        </button>)}
+        {items.map((item,index) => {
+          const bud = prologue ? orbitArt.buds[index] : undefined;
+          const position = bud ? {
+            '--pin-still-x': (bud[0] / orbitArt.width * 100) + '%',
+            '--pin-still-y': (bud[1] / orbitArt.height * 100) + '%',
+          } as CSSProperties : undefined;
+          return <button key={item.id} type="submit" value={item.id} name="eye" style={position}
+            data-sprout={index} data-prologue-sprout={prologue ? index : undefined}
+            aria-pressed={card.id === item.id && (!prologue || expanded)} aria-controls="sprout-card"
+            aria-label={(en ? 'Sprout ' : '芽点 ') + (index + 1) + ' · ' + item.subject}>
+            {!prologue && <span className="spud-sprout-dot" aria-hidden="true"/>}
+            <span className={prologue ? 'prologue-whisper' : 'spud-bubble'}
+              aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
+          </button>;
+        })}
       </form>
   function closeCard() {
     active.current?.abort();
