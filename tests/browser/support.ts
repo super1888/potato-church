@@ -71,4 +71,6 @@ export async function verifyCode(page: Page, code: string) {
   await page.getByRole('textbox', {name: '6 位验证码'}).fill(code);
   await page.getByRole('button', {name: '验证并继续'}).click();
   await expect(page).toHaveURL(/\/zh\/compose$/);
+  await page.getByRole('link', {name: /去做第一张歪理卡/}).click();
+  await expect(page.getByRole('textbox', {name:'对象',exact:true})).toBeVisible();
 }

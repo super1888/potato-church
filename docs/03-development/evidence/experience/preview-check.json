@@ -1,0 +1,25 @@
+{
+  "sourceSha": "99f8e150e411dd0ca92c6b62f717cf7ad09bc953bb54b4ee77eb0a03bcb3f125",
+  "deployment": "https://potato-church-nltd5lj4t-super-f41d.vercel.app",
+  "evidence": "2026-12-07T03:38:02.290Z",
+  "browser": "158.0.8127.108",
+  "viewport": "1280×800",
+  "readings": [
+    {
+      "locale": "zh",
+      "initialBytes": 119858,
+      "sceneBytes": 147517,
+      "inlineGzipBytes": 3112,
+      "title": "土豆神教 · 万物皆是土豆",
+      "protectedShareOpened": true
+    },
+    {
+      "locale": "en",
+      "initialBytes": 119629,
+      "sceneBytes": 147517,
+      "inlineGzipBytes": 2883,
+      "title": "Potato Church · Everything is a potato",
+      "protectedShareOpened": true
+    }
+  ]
+}

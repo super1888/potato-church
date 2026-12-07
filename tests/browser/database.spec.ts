@@ -24,8 +24,10 @@ test('实际暂停本地 PostgreSQL 后保留草稿，以站方示例兜底，�
     expect(probe.phase).toBe('connect');
     for (const locale of ['zh','en']) {
       await page.goto('/' + locale);
-      await expect(page.getByTestId('offline')).toContainText(locale === 'zh' ? '馆藏固定示例' : 'Permanent museum example');
-      await expect(page.getByTestId('featured-card')).toHaveCount(0);
+      const sample = page.getByTestId('featured-card');
+      await expect(sample).toContainText(locale === 'zh' ? '离线 · 站方示例' : 'Offline · house example');
+      await expect(sample).not.toContainText(credit);
+      await expect(page.locator('#potato-subject')).toBeEditable();
     }
     const originalView = '/works/' + workId + '?view=original';
     await page.goto('/zh' + originalView);

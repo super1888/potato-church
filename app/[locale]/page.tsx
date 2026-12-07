@@ -1,118 +1,137 @@
 import {cache} from 'react';
-import {shareMetadata} from '@/src/server/share-metadata';
 import {notFound} from 'next/navigation';
-import {getFeaturedWorks, validId} from '@/src/server/works';
-import {specimens} from '@/src/content/specimens';
-import {Offline} from '@/src/components/Offline';
-import {atlasText} from '@/src/components/atlas/messages';
-import {Rotation} from '@/src/components/atlas/Rotation';
-import {SiteHeader, SiteFooter} from '@/src/components/atlas/SiteChrome';
+import {currentAccount} from '@/src/server/auth';
+import {contributionTitle} from '@/src/server/contribution-reads';
+import {getFeaturedWorks, listWorks} from '@/src/server/works';
+import {shareMetadata} from '@/src/server/share-metadata';
+import {specimens,type AtlasLocale} from '@/src/content/specimens';
+import {RecheckPublicHistory} from '@/src/components/atlas/RecheckPublicHistory';
+import {Art, StoryMotion} from '@/src/components/potato/Art';
+import {Planet, type SproutWork} from '@/src/components/potato/Planet';
+import {AskGod, CardPlay, CookPlay, GrowPlay, ReplyPlay} from '@/src/components/potato/Play';
 
 export const dynamic = 'force-dynamic';
 
-const illustrations = new Map([
-  [specimens[0].id, 'moon-plate.svg'],
-  [specimens[1].id, 'dumpling-plate.svg'],
-  [specimens[2].id, 'monday-plate.svg'],
-]);
-const number = (index: number) => String(index + 1).padStart(2, '0');
+const sproutLimit = 5;
+const readPublicTheories = cache(async (locale:AtlasLocale) => {
+  try {
+    const featured = await getFeaturedWorks(locale);
+    return featured.length ? featured.slice(0,sproutLimit) : (await listWorks(locale,sproutLimit)).items;
+  } catch {
+    return null;
+  }
+});
 
-type PageProps = {
-  params: Promise<{locale: string}>;
-  searchParams: Promise<{eye?: string | string[]; from?: string | string[]}>;
-};
-
-const featured=cache(getFeaturedWorks);
-export async function generateMetadata({params}:PageProps) {
-  const {locale}=await params;
-  if (locale!=='zh' && locale!=='en') notFound();
-  try { await featured(locale); } catch { return {}; }
-  return shareMetadata(locale,'home');
+export async function generateMetadata({params}: {params: Promise<{locale: string}>}) {
+  const {locale} = await params;
+  if (locale !== 'zh' && locale !== 'en') notFound();
+  const copy = locale === 'en' ? {
+    title:'Potato Church · Everything is a potato',
+    description:'Poke a planet, ask the Potato God and make an outrageously potato card.',
+  } : {
+    title:'土豆神教 · 万物皆是土豆',
+    description:'戳一戳土豆星球，问问土豆之神，做一张自己的歪理卡。',
+  };
+  if (!process.env.APP_ORIGIN || await readPublicTheories(locale) === null) return copy;
+  const sharing = shareMetadata(locale,'home');
+  return {
+    ...sharing,...copy,
+    openGraph:{...sharing.openGraph,...copy,siteName:locale === 'en' ? 'Potato Church' : '土豆神教'},
+    twitter:{...sharing.twitter,...copy},
+  };
 }
 
-export default async function AtlasPage({params, searchParams}: PageProps) {
-  const [{locale}, {eye, from}] = await Promise.all([params, searchParams]);
+export default async function Home({params,searchParams}: {
+  params: Promise<{locale: string}>;
+  searchParams: Promise<{eye?: string; withdrawn?:string}>;
+}) {
+  const [{locale},{eye,withdrawn}] = await Promise.all([params,searchParams]);
   if (locale !== 'zh' && locale !== 'en') notFound();
-  const t = atlasText(locale);
-  let records: Awaited<ReturnType<typeof getFeaturedWorks>>;
-  try { records = await featured(locale); }
-  catch {
-    const retryPath = '/' + locale + (typeof eye === 'string' && validId(eye) ? '?eye=' + eye : '');
-    return <Offline locale={locale} retryPath={retryPath}/>;
-  }
-
-  const exhibits = records.map((work, index) => ({
-    ...work, index, plate: illustrations.get(work.id) ?? 'potato-armillary.svg',
-  }));
-  const selected = exhibits.find(work => work.id === eye) ?? exhibits[0];
-  const path = selected && eye === selected.id ? '?eye=' + selected.id : '';
+  const en = locale === 'en';
   const base = '/' + locale;
+  const [account,read] = await Promise.all([
+    currentAccount().catch(() => null),
+    readPublicTheories(locale),
+  ]);
+  const firstId = read?.some(work => work.id === eye) ? eye : read?.[0]?.id;
+  const items: SproutWork[] = read?.length ? read.map(work => ({
+    id:work.id, subject:work.subject.slice(0,72),
+    reason:work.id === firstId ? work.reason : undefined,
+    conclusion:work.id === firstId ? work.conclusion : work.conclusion.slice(0,78),
+    credit:work.credit, originalCredit:work.originalCredit, locale:work.locale,
+    originalLocale:work.originalLocale, translated:work.originalVersionId !== work.versionId,
+  })) : specimens.map(work => ({
+    id:work.id, ...work[locale], originalCredit:work.zh.credit, originalLocale:'zh',
+    locale, translated:en, sample:true,
+  }));
+  const selected = items.find(item => item.id === eye);
+  const languageSuffix = selected ? '?eye=' + selected.id : '';
+  const ranks = Array.from({length:10},(_,index) => contributionTitle(index + 1,locale));
 
-  function eyeButton(work: typeof exhibits[number]) {
-    const active = selected.id === work.id;
-    return <button key={work.id} type="submit" name="eye" value={work.id}
-      className={'atlas-pin atlas-pin-' + work.index} aria-pressed={active}
-      autoFocus={eye === work.id && from !== 'index'} aria-describedby={active ? 'exhibit-title' : undefined}
-      aria-label={t('eye') + ' ' + number(work.index) + ' · ' + work.subject}>
-      <span className="eye-number">{number(work.index)}</span><span className="eye-subject" lang={work.locale}>{work.subject}</span>
-      {active && <span className="eye-check" aria-hidden="true">✓</span>}
-    </button>;
-  }
-  return <>
-    <SiteHeader locale={locale} path={path}/>
-    <main id="main-content" className="atlas-main">
-      <div className="atlas-heading">
-        <div><h1>{t('title')}</h1><p>{t('subtitle')}</p></div>
+  return <div className="spud-story">
+    <StoryMotion/>
+    <RecheckPublicHistory/>
+    <a href="#main-content" className="spud-skip">{en ? 'Skip to the story' : '跳至主要内容'}</a>
+    <header className="spud-header">
+      <a className="spud-brand" href={base}><span className="spud-brand-face" aria-hidden="true"/>{en ? 'Potato Church' : '土豆神教'}</a>
+      <nav aria-label={en ? 'Story chapters' : '主导航'}>
+        <a href="#universe">{en ? 'Universe' : '土豆宇宙'}</a>
+        <a href="#god">{en ? 'Ask the god' : '问问神'}</a>
+        <a href="#play">{en ? 'Playground' : '游乐场'}</a>
+      </nav>
+      <div className="spud-header-actions">
+        <a className="spud-language" href={(en ? '/zh' : '/en') + languageSuffix}
+          lang={en ? 'zh-CN' : 'en'} hrefLang={en ? 'zh' : 'en'}>{en ? '中文' : 'EN'}</a>
+        <a className="spud-btn spud-btn--small" href="#play">{en ? 'Make a card' : '做张歪理卡'} <span aria-hidden="true">↗</span></a>
       </div>
-      {selected ? <>
-        <div className="atlas-spread">
-          <section className="atlas-instrument" aria-label={t('plate')}>
-            <div className="atlas-plate-title"><span className="atlas-star" aria-hidden="true">✧</span>{t('plate')}</div>
-            <div className="atlas-stage">
-              <img className="atlas-globe" src="/art/potato-armillary.svg" width="730" height="435" alt={t('diagram')} fetchPriority="high"/>
-              <form method="get" action={base}>
-                <div className="atlas-pins">{exhibits.slice(0, 3).map(eyeButton)}</div>
-              </form>
-            </div>
-            {exhibits.length > 3 && <form className="atlas-extra-pins" method="get" action={base}>
-              {exhibits.slice(3).map(eyeButton)}
-            </form>}
-            <div className="atlas-rotation-layer">
-              <Rotation labels={{start:t('rotate'), stop:t('rotateOff'), loading:t('loading'), failed:t('failed'), hint:t('hint'), reduced:t('offlineMotion')}}/>
-            </div>
-          </section>
-          <article className="atlas-card" aria-labelledby="exhibit-title" data-testid="featured-card">
-            <div className="atlas-card-header"><span>{t('featured')}</span><span className="catalog-id">PEM / {number(selected.index)}</span></div>
-            <div className="atlas-picture"><img src={'/art/' + selected.plate} alt="" width="410" height="200" fetchPriority="high"/></div>
-            <div className="atlas-card-copy">
-              <span className="atlas-content-stamp">{t('stamp')}</span>
-              <h2 id="exhibit-title" lang={selected.locale}>{selected.conclusion}</h2>
-              <p lang={selected.locale}>{selected.reason}</p>
-              <div className="atlas-byline"><span>{t('author')} · <b lang={selected.originalLocale}>{selected.originalCredit}</b></span>
-                {selected.versionId !== selected.originalVersionId && <span>{t('translator')} · <b lang={selected.locale}>{selected.credit}</b></span>}
-                <span>{t(selected.versionId !== selected.originalVersionId ? 'translation' : 'original', {language: t(selected.locale)})}</span></div>
-            </div>
-            <div className="atlas-ticket">
-              {selected.versionId !== selected.originalVersionId && <a href={base + '/works/' + selected.id + '?view=original'}>{t('viewOriginal')}</a>}
-              <a href={base + '/works/' + selected.id}>{t('source')} <span aria-hidden="true">↗</span></a>
-            </div>
-          </article>
+    </header>
+    <main id="main-content" tabIndex={-1}>
+      <section className="spud-scene spud-universe" id="universe" aria-labelledby="universe-title">
+        <div className="spud-scene-inner">
+          <div className="spud-copy spud-copy--hero">
+            {withdrawn === '1' && <p className="spud-receipt" role="status">{en ? 'Your card has been tucked away.' : '那张卡已经收起来了。'}</p>}
+            <p className="spud-kicker"><span aria-hidden="true">✦</span> {en ? 'A small potato universe' : '一颗小小的土豆宇宙'}</p>
+            <h1 id="universe-title">{en ? <>Everything<br/>is a <em>potato.</em></> : <>万物皆是<br/><em>土豆。</em></>}</h1>
+            <p>{en ? 'The moon has craters. Potatoes have eyes. Clearly, the moon is a potato.' : '月亮有坑，土豆也有坑。你看，这不就对上了？'}</p>
+            <a className="spud-btn" href="#play">{en ? 'Make my potato theory' : '我也来歪一下'}<span aria-hidden="true">↗</span></a>
+          </div>
+          <Planet items={items} locale={locale} initial={selected?.id} unavailable={read === null}/>
+          <a className="spud-scroll" href="#god"><span aria-hidden="true">↓</span>{en ? 'Scroll to meet the god' : '往下滚，去见土豆之神'}</a>
         </div>
-        <div className="atlas-create-row"><a href={base + '/compose'} className="atlas-primary"><span aria-hidden="true">✎</span>{t('compose')}<span aria-hidden="true">↗</span></a>
-          <a href={base + '/shrine'}>{t('shrine')} <span aria-hidden="true">↗</span></a></div>
-        <section id="collection" className="atlas-directory" aria-labelledby="directory-title">
-          <div className="directory-heading"><h2 id="directory-title">{t('collection')}</h2><span aria-hidden="true">{String(exhibits.length).padStart(2,'0')}</span></div>
-          <form method="get" action={base}><input type="hidden" name="from" value="index"/><div className="directory-grid">{exhibits.map(work => <button key={work.id} type="submit" name="eye" value={work.id}
-            className="directory-item" aria-pressed={work.id === selected.id} autoFocus={from === 'index' && eye === work.id}>
-            <img src={'/art/' + work.plate} width="75" height="52" alt="" loading="lazy"/>
-            <span className="directory-text"><small className="catalog-id">PEM / {number(work.index)}</small><b lang={work.locale}>{work.subject}</b></span>
-            <span className="directory-arrow" aria-hidden="true">{work.id === selected.id ? '✓' : '↗'}</span>
-            {work.id === selected.id && <span className="museum-visually-hidden">{t('selected')}</span>}
-          </button>)}</div></form>
-        </section>
-        <span role="status" aria-live="polite" aria-atomic="true" className="museum-visually-hidden">{t('selected')} · {selected.subject}</span>
-      </> : <section className="atlas-empty"><p>{t('empty')}</p><a href={base+'/compose'}>{t('compose')}</a></section>}
+      </section>
+      <section className="spud-scene spud-god" id="god" aria-labelledby="god-title">
+        <AskGod locale={locale}/>
+      </section>
+      <section className="spud-scene spud-make" id="play" aria-labelledby="make-title">
+        <CardPlay locale={locale}/>
+      </section>
+      <section className="spud-scene spud-reply" id="reply" aria-labelledby="reply-title">
+        <ReplyPlay locale={locale}/>
+      </section>
+      <section className="spud-scene spud-cook" id="cook" aria-labelledby="cook-title">
+        <CookPlay locale={locale}/>
+      </section>
+      <section className="spud-scene spud-grow" id="grow" aria-labelledby="grow-title">
+        <GrowPlay locale={locale} ranks={ranks}/>
+      </section>
+      <section className="spud-scene spud-join" id="join" aria-labelledby="join-title">
+        <div className="spud-scene-inner">
+          <div className="spud-copy">
+            <p className="spud-kicker"><span aria-hidden="true">✦</span> {en ? 'Come on in' : '入伙'}</p>
+            <h2 id="join-title">{en ? <>There’s room<br/>for one more.</> : <>快来，<br/>给你留了位。</>}</h2>
+            <a className="spud-btn" href={base + (account ? '/compose' : '/login')}>{en ?
+              account ? 'Start creating' : 'Count me in' :
+              account ? '去创作' : '算我一个'} <span aria-hidden="true">↗</span></a>
+          </div>
+          <Art scene="party"/>
+        </div>
+      </section>
     </main>
-    <SiteFooter locale={locale}/>
-  </>;
+    <footer className="spud-footer">
+      <a className="spud-brand" href="#universe"><span className="spud-brand-face" aria-hidden="true"/>{en ? 'Potato Church' : '土豆神教'}</a>
+      <a href={base + '/shrine'}>{en ? 'Visit the shrine' : '去神坛坐坐'}</a>
+      <a href={base + '/kitchen'}>{en ? 'Visit the kitchen' : '去厨房看看'}</a>
+      <a href="#universe">{en ? 'Back to the universe' : '回到土豆宇宙'} ↑</a>
+    </footer>
+  </div>;
 }

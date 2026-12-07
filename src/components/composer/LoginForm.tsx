@@ -5,6 +5,7 @@ import { api } from './api';
 import type { Locale } from './draft';
 import css from './studio.module.css';
 import { studioText } from './messages';
+import {prepareArrival} from '../potato/arrival';
 
 type Props = { returnPath: string; locale: Locale; sentTo: string | null; nextSend: number; localInbox: boolean; google: boolean; github: boolean; callbackError: boolean };
 
@@ -46,6 +47,7 @@ export function LoginForm({ returnPath, locale, sentTo, nextSend, localInbox, go
         setSent(true); setCode(''); setCooldown(Date.now() + (reply.data?.retryAfter || 60) * 1000);
         setMessage(t('enterCode'));
       } else {
+        prepareArrival(returnPath);
         window.location.replace(returnPath);
       }
     } catch { setMessage(t('connectionLost')); }
@@ -68,7 +70,7 @@ export function LoginForm({ returnPath, locale, sentTo, nextSend, localInbox, go
     <p role="status" className={css.status}>{message}</p>
     {localInbox && sent && <p><a href={'/' + locale + '/dev/inbox'} target="_blank" rel="noreferrer">{t('localInbox')}</a></p>}
     <div className={css.oauth}><h2>{t('otherMethods')}</h2>
-      <form action="/api/v1/auth/oauth" method="post"><input type="hidden" name="locale" value={locale}/><input type="hidden" name="returnTo" value={returnPath}/>
+      <form action="/api/v1/auth/oauth" method="post" onSubmit={() => prepareArrival(returnPath)}><input type="hidden" name="locale" value={locale}/><input type="hidden" name="returnTo" value={returnPath}/>
         <button name="provider" value="google" disabled={!google}>Google</button>
         <button name="provider" value="github" disabled={!github}>GitHub</button>
       </form>

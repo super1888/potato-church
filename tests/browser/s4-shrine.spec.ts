@@ -65,12 +65,13 @@ test('从首页登录，补齐条件，仅分享荐菜，读者举报与作者�
     await page.setViewportSize({width:320,height:720});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto('/zh');
-    const nav=page.getByRole('navigation').getByRole('link',{name:'土豆神坛',exact:true});
+    const nav=page.getByRole('contentinfo').getByRole('link',{name:'去神坛坐坐'});
     await nav.focus();await page.keyboard.press('Enter');
     await page.getByRole('link',{name:'登录后私下提问'}).click();
     await page.getByRole('textbox',{name:'6 位验证码'}).fill(await sendCode(page,randomUUID()+'@example.test'));
     await page.getByRole('button',{name:'验证并继续'}).click();
     await expect(page).toHaveURL(origin+'/zh/shrine');
+    await page.getByRole('link',{name:/接着做刚才的事/}).click();
     await page.getByRole('radio',{name:'条件卜菜'}).check();
     await page.getByLabel('我的提问').fill(kitchenSecret);
     await page.getByLabel('署名',{exact:true}).fill(byline);

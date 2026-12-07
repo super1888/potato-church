@@ -29,11 +29,11 @@ for (const change of ['移出精选', '撤回展示授权'] as const) {
       });
     }, {subject});
     await page.goto('/zh');
-    const eye = page.getByRole('button', {name: new RegExp('^芽眼 .*' + subject + '$')});
-    await eye.click();
+    const eye = page.getByRole('button', {name: new RegExp('^芽点 .*' + subject + '$')});
+    await eye.press('Enter');
     await expect(page.getByTestId('featured-card')).toContainText(reason);
     await expect(eye).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('link', {name: /写一张物证卡/}).last().click();
+    await page.getByRole('link', {name: '带去发表'}).click();
     await expect(page).toHaveURL(/\/zh\/compose$/);
     if (change === '移出精选') {
       const changed = await query(`update public.rank_evidence set status='withdrawn'

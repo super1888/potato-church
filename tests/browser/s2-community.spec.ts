@@ -34,6 +34,7 @@ test('two authors arrange selected lines, grant only their own uses and read the
     await b.getByRole('textbox',{name:'6 位验证码'}).fill(code);
     await b.getByRole('button',{name:'验证并继续'}).click();
     await expect(b).toHaveURL(origin+path);
+    await b.getByRole('link',{name:/接着做刚才的事/}).click();
     const replies:string[]=[];
     for(const line of ['我家灶前叫它山药蛋。','My lunch-hour potato is ready.']){
       await openDetails(b,'接话、评论与转发');

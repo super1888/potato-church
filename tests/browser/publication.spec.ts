@@ -29,7 +29,7 @@ test('试排、过期 OTP 与新码、跨会话双语阅读、受理回执和撤
     credit: '午间试菜员',
   };
   await page.goto('/zh');
-  await page.getByRole('link', {name: /写一张物证卡/}).last().click();
+  await page.getByRole('link', {name: '带去发表'}).click();
   await page.getByRole('textbox', {name: '对象', exact: true}).fill(content.subject);
   await page.getByRole('textbox', {name: '结论', exact: true}).fill(content.conclusion);
   await page.getByRole('textbox', {name: '署名', exact: true}).fill(content.credit);
@@ -66,6 +66,7 @@ test('试排、过期 OTP 与新码、跨会话双语阅读、受理回执和撤
   await page.getByRole('textbox', {name: '6-digit code'}).fill(renewed);
   await page.getByRole('button', {name: 'Verify and continue'}).click();
   await expect(page).toHaveURL(origin + '/zh/compose');
+  await page.getByRole('link', {name:/去做第一张歪理卡/}).click();
   for (const [field, value] of Object.entries(content)) {
     await expect(page.locator('[name="' + field + '"]')).toHaveValue(value);
   }

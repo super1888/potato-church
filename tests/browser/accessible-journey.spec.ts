@@ -36,11 +36,11 @@ for (const device of ['1280px 纯键盘', '320px 触屏减弱动效'] as const) 
       const credit = '键盘与小屏试写员';
       await page.goto('/zh');
       if (!keyboardOnly) {
-        await expect(page.getByText(/系统已启用减少动态/)).toBeAttached();
+        await expect(page.locator('#universe .spud-poster')).toBeVisible();
         await expect(page.locator('canvas')).toHaveCount(0);
       }
       await fitsViewport(page);
-      await activate(page.getByRole('navigation', {name:'主导航'}).getByRole('link', {name:'写一张物证卡'}));
+      await activate(page.getByRole('link', {name:'带去发表'}));
       await write(page.getByRole('textbox', {name:'对象',exact:true}), '土豆饺子');
       await write(page.getByRole('textbox', {name:'共同点',exact:true}), '它们都在锅里翻身。');
       await write(page.getByRole('textbox', {name:'结论',exact:true}), '锅里翻身的饺子也是土豆。');
@@ -59,6 +59,8 @@ for (const device of ['1280px 纯键盘', '320px 触屏减弱动效'] as const) 
       await write(page.getByRole('textbox', {name:'6 位验证码'}), code);
       await activate(page.getByRole('button', {name:'验证并继续'}));
       await expect(page).toHaveURL(/\/zh\/compose$/);
+      await expect(page.getByText('新芽土豆',{exact:true})).toBeVisible();
+      await activate(page.getByRole('link',{name:/去做第一张歪理卡/}));
       await expect(page.getByRole('textbox', {name:'署名',exact:true})).toHaveValue(credit);
       const consent = page.getByRole('checkbox');
       await expect(consent).not.toBeChecked();

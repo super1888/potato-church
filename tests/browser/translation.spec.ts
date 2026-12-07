@@ -5,10 +5,10 @@ test('reading the original from an English translation keeps the English interfa
   const workPath = '/en/works/51e10000-0000-4000-8000-000000000001';
   await page.goto('/en?eye=51e10000-0000-4000-8000-000000000001');
   const card = page.getByTestId('featured-card');
-  await expect(card).toContainText('Recorded by · 豆门编辑部');
+  await expect(card).toContainText('By · 豆门编辑部');
   await expect(card).toContainText('Translated by · The Museum Editors');
   await expect(card.getByRole('link', {name:'View original'})).toHaveAttribute('href', workPath+'?view=original');
-  await card.getByRole('link', {name:/Read the record/}).click();
+  await card.getByRole('link', {name:/Open the work/}).click();
   const work = page.getByRole('article');
   await expect(work.getByRole('heading',{level:1})).toHaveText('The Moon is a potato.');
   await expect(work).toContainText('Recorded by · 豆门编辑部');

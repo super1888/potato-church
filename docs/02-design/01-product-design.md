@@ -6,6 +6,8 @@
 
 [02 总入口](../02-design.md) · [技术设计](02-technical-design.md) · [开发任务与排期](03-delivery-plan.md) · [分工与开工检查](04-kickoff-check.md)
 
+首页、站内转场与登录庆祝原型以 2026-12-07 的体验方向为准。具体取代范围见[土豆神教体验方向](05-experience-direction.md#被取代的设计)。
+
 <a id="ia"></a>
 
 ## 从哪里进入，完成什么

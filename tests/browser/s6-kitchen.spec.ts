@@ -37,7 +37,7 @@ test('keyboard kitchen submission returns a dish to its wish, and withdrawing a 
     const [cook,other]=await Promise.all([cookContext.newPage(),third.newPage()]);
     await Promise.all([signIn(page),signIn(cook),signIn(other)]);
     await cook.goto('/zh');
-    const kitchen=cook.getByRole('link',{name:'厨房',exact:true});
+    const kitchen=cook.getByRole('contentinfo').getByRole('link',{name:'去厨房看看'});
     await kitchen.press('Enter');
     await expect(cook.getByRole('heading',{name:'厨房真菜物证'})).toBeVisible();
     const root=await success(write(page.request,'/works',{locale:'zh',subject:'锅里的褶',reason:'两种食材都能捏褶',
