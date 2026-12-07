@@ -2,12 +2,12 @@ import {
   BufferAttribute, BufferGeometry, Color, Mesh, MeshBasicMaterial, OrthographicCamera,
   PlaneGeometry, Points, PointsMaterial, Scene, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
+import {createPlanetModel} from './planet-model';
 
 const art = '/art/prologue/';
 const width = 1672;
 const height = 941;
 const aspect = width / height;
-const pins = [[855,298],[603,358],[1254,200],[1212,453],[618,568]] as const;
 const clamp = (value: number) => Math.min(1,Math.max(0,value));
 const portion = (value: number,start: number,end: number) => clamp((value - start) / (end - start));
 
@@ -32,7 +32,7 @@ function stars(compact: boolean) {
   for (let index = 0; index < count; index++) {
     positions[index * 3] = (noise(index * 4) - .5) * aspect * 1.45;
     positions[index * 3 + 1] = (noise(index * 4 + 1) - .5) * 1.45;
-    positions[index * 3 + 2] = -.12 + noise(index * 4 + 2) * .08;
+    positions[index * 3 + 2] = -.67 + noise(index * 4 + 2) * .08;
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position',new BufferAttribute(positions,3));
@@ -74,7 +74,7 @@ export async function mountPrologue(
   const loader = new TextureLoader();
   const results = await Promise.allSettled([
     loader.loadAsync(art + 'sky.webp'),
-    loader.loadAsync(art + 'planet.webp'),
+    loader.loadAsync(art + 'russet-skin.webp'),
     Promise.all(posterElements.map(image => {
       image.src = art + image.dataset.art + '.webp';
       return image.decode();
@@ -98,29 +98,28 @@ export async function mountPrologue(
   const camera = new OrthographicCamera(-aspect / 2,aspect / 2,.5,-.5,.01,30);
   camera.position.z = 3;
   const space = new Mesh(new PlaneGeometry(aspect,1),new MeshBasicMaterial({map:sky,toneMapped:false}));
-  space.position.z = -.2;
+  space.position.z = -1.1;
   scene.add(space);
-
-  const pivotX = (1035 / width - .5) * aspect;
-  const pivotY = .5 - 477 / height;
-  const globe = new Mesh(
-    new PlaneGeometry(aspect,1).translate(-pivotX,-pivotY,0),
-    new MeshBasicMaterial({map:planet,transparent:true,toneMapped:false,depthWrite:false}),
-  );
-  globe.position.set(pivotX,pivotY,0);
-  globe.renderOrder = 1;
-  scene.add(globe);
+  const controls = [...root.querySelectorAll<HTMLElement>('[data-prologue-sprout]')];
+  const globe = createPlanetModel(planet,compact,controls.length);
+  scene.add(globe.model,...globe.lights);
   const starlight = stars(compact);
   const grit = soil(compact);
   starlight.renderOrder = 0;
   grit.points.renderOrder = 2;
   scene.add(starlight,grit.points);
 
-  const controls = [...root.querySelectorAll<HTMLElement>('[data-prologue-sprout]')];
-  const pinWorld = pins.map(([x,y]) => new Vector3((x / width - .5) * aspect - pivotX,.5 - y / height - pivotY,0));
   const projected = new Vector3();
+  const target = new Vector3();
+  const pivotY = globe.model.position.y;
   let pointer = 0;
+  let pointerY = 0;
   let look = 0;
+  let lookY = 0;
+  let pitch = 0;
+  let yaw = 0;
+  let roll = 0;
+  let bob = 0;
   let frame = 0;
   let lastProgress = -1;
   let lastShot = '';
@@ -141,7 +140,8 @@ export async function mountPrologue(
     const progress = clamp(-bounds.top / Math.max(1,bounds.height - view!.offsetHeight));
     const orbit = progress < .55;
     look += (pointer - look) * .145;
-    const adjusting = Math.abs(pointer - look) > .003;
+    lookY += (pointerY - lookY) * .145;
+    const adjusting = Math.abs(pointer - look) > .003 || Math.abs(pointerY - lookY) > .003;
     const progressed = needsPaint || lastProgress !== progress;
     if (!progressed && !orbit && !adjusting && Math.abs(look - lastLook) < .001) return;
     needsPaint = false;
@@ -155,25 +155,45 @@ export async function mountPrologue(
       lastShot = shot;
     }
     const travel = smooth(progress,.059,.43);
-    const yaw = Math.sin((now - startTime) / 6500) * .16 + look * .038;
-    globe.rotation.set(.025 * Math.sin((now - startTime) / 8200),yaw * (1 - travel),-.012 * Math.sin((now - startTime) / 6100));
-    globe.position.y = pivotY + .008 * Math.sin((now - startTime) / 7800) * (1 - travel);
+    const seconds = (now - startTime) / 1000;
+    const idle = Math.max(0,seconds - .35);
+    // Let the shoot settle under the visitor while it opens or while they read.
+    const studying = progress < .13 && controls.some(control => control.matches(':hover,:focus-visible,[aria-pressed="true"]'));
+    if (!studying) {
+      pitch += (Math.sin(idle*.28)*.078 + lookY*.13 - pitch)*.15;
+      yaw += (Math.sin(idle*.43)*.235 + look*.22 - yaw)*.15;
+      roll += (Math.sin(idle*.33)*.046 - roll)*.15;
+      bob += (Math.sin(idle*.63)*.009 - bob)*.15;
+    }
+    globe.model.rotation.set(
+      pitch*(1 - travel),
+      yaw*(1 - travel),
+      globe.slant + roll*(1 - travel),
+      'ZYX',
+    );
+    globe.model.position.y = pivotY + bob*(1 - travel);
+    if (orbit) globe.move(seconds,controls,travel);
+    globe.model.updateMatrixWorld();
+    const first = globe.branches[0];
+    if (first) first.socket.localToWorld(target.copy(first.crown));
     camera.zoom = orbit ? 1 + travel ** 2 * 11.2 : 1;
-    camera.position.x = orbit ? (pins[0][0] / width - .5) * aspect * travel : 0;
-    camera.position.y = orbit ? (.5 - pins[0][1] / height) * travel : 0;
+    camera.position.x = orbit ? target.x * travel : 0;
+    camera.position.y = orbit ? target.y * travel : 0;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    globe.updateMatrixWorld();
 
     const aperture = smooth(progress,.207,.503);
     const descent = smooth(progress,.345,.609);
     const landScale = 1 + (1 - descent) * 2.55;
     const cloudPass = portion(progress,.265,.603);
     const bulge = Math.sin(Math.PI * portion(progress,.558,.695));
-    const cloudY = 31.7 + travel * 16;
+    projected.copy(target).project(camera);
+    const cloudX = orbit ? (1 + projected.x) * 50 : 51;
+    const cloudY = orbit ? (1 - projected.y) * 50 : 48;
     if (progressed) view!.setAttribute('style',[
       '--atmosphere-w:' + (.2 + 165 * aperture) + '%',
       '--atmosphere-h:' + (.3 + 195 * aperture) + '%',
+      '--atmosphere-x:' + cloudX + '%',
       '--atmosphere-y:' + cloudY + '%',
       '--atmosphere-alpha:' + smooth(progress,.211,.312),
       '--ground-tint:' + (smooth(progress,.43,.64) * 100) + '%',
@@ -202,10 +222,10 @@ export async function mountPrologue(
 
     if (progress < .23) {
       controls.forEach((control,index) => {
-        projected.copy(pinWorld[index]);
-        globe.localToWorld(projected).project(camera);
-        control.style.setProperty('--pin-x',((projected.x + 1) * 50) + '%');
-        control.style.setProperty('--pin-y',((1 - projected.y) * 50) + '%');
+        const branch = globe.branches[index];
+        branch.socket.localToWorld(projected.copy(branch.crown)).project(camera);
+        control.style.setProperty('--pin-x',((projected.x + 1) * 50).toFixed(3) + '%');
+        control.style.setProperty('--pin-y',((1 - projected.y) * 50).toFixed(3) + '%');
       });
     }
 
@@ -223,7 +243,7 @@ export async function mountPrologue(
       }
       grit.positions.needsUpdate = true;
     }
-    space.visible = globe.visible = starlight.visible = orbit;
+    space.visible = globe.model.visible = starlight.visible = orbit;
     starlight.material.opacity = .45 + .25 * travel;
     starlight.position.x = -.012 * look * (1 - travel);
     renderer.render(scene,camera);
@@ -240,11 +260,13 @@ export async function mountPrologue(
   function lookAtPointer(event: PointerEvent) {
     if (event.pointerType !== 'mouse') return;
     pointer = (event.clientX / innerWidth - .5) * 2;
+    pointerY = (event.clientY / innerHeight - .5) * 2;
     queue();
   }
 
   function resetLook() {
     pointer = 0;
+    pointerY = 0;
     queue();
   }
 
@@ -264,10 +286,11 @@ export async function mountPrologue(
     root.removeEventListener('pointerleave',resetLook);
     canvas.removeEventListener('webglcontextlost',onLoss);
     canvas.remove();
-    for (const object of [space,globe,starlight,grit.points]) {
+    for (const object of [space,starlight,grit.points]) {
       object.geometry.dispose();
       object.material.dispose();
     }
+    globe.dispose();
     sky.dispose();
     planet.dispose();
     renderer.dispose();
@@ -281,6 +304,7 @@ export async function mountPrologue(
     for (const control of controls) {
       control.style.removeProperty('--pin-x');
       control.style.removeProperty('--pin-y');
+      delete control.dataset.prologueEngaged;
     }
   }
 

@@ -81,10 +81,11 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
         {prologue && <input type="hidden" name="preview" value="prologue"/>}
         {items.map((item,index) => <button key={item.id} type="submit" value={item.id} name="eye"
           data-sprout={index} data-prologue-sprout={prologue ? index : undefined}
-          aria-pressed={card.id === item.id} aria-controls="sprout-card"
+          aria-pressed={card.id === item.id && (!prologue || expanded)} aria-controls="sprout-card"
           aria-label={(en ? 'Sprout ' : '芽点 ') + (index + 1) + ' · ' + item.subject}>
-          <span className="spud-sprout-dot" aria-hidden="true"/>
-          <span className="spud-bubble" aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
+          <span className={prologue ? 'prologue-spark' : 'spud-sprout-dot'} aria-hidden="true"/>
+          <span className={prologue ? 'prologue-whisper' : 'spud-bubble'}
+            aria-hidden="true" lang={item.locale}>{item.conclusion.slice(0,78)}</span>
         </button>)}
       </form>
   function closeCard() {
@@ -98,7 +99,7 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
     trigger?.focus({preventScroll:true});
   }
 
-  return <div className={prologue ? 'prologue-planet' : 'spud-planet'}>
+  return <div className={prologue ? 'prologue-planet' : 'spud-planet'} data-prologue-reading={prologue ? expanded : undefined}>
     {prologue ? pins : <>
       <p className="spud-orbit-hint"><span aria-hidden="true">✦</span> {en ? 'Poke a sprout. Get a theory.' : '戳一下会亮的芽'}</p>
       <Art scene="universe">{pins}</Art>
@@ -106,11 +107,10 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
     <article id="sprout-card" className={prologue ? 'prologue-card' : 'spud-orbit-card'} data-testid="featured-card" tabIndex={-1}
       hidden={prologue && !expanded} onKeyDown={prologue ? event => {if (event.key === 'Escape') closeCard();} : undefined}
       aria-labelledby="sprout-title" ref={details} data-expanded={expanded}>
-      {prologue && <button className="prologue-card-close" type="button" onClick={closeCard}
-        aria-label={en ? 'Close the theory' : '合上歪理卡'}>×</button>}
-      <div className="spud-orbit-tag"><span aria-hidden="true">✷</span> {unavailable ?
+      {prologue && card.sample && <div className="spud-orbit-tag">{en ? 'House example' : '站方示例'}</div>}
+      {!prologue && <div className="spud-orbit-tag"><span aria-hidden="true">✷ </span>{unavailable ?
         en ? 'Offline · house example' : '离线 · 站方示例' :
-        card.sample ? en ? 'House example' : '站方示例' : en ? 'A potato theory' : '一条土豆歪理'}</div>
+        card.sample ? en ? 'House example' : '站方示例' : en ? 'A potato theory' : '一条土豆歪理'}</div>}
       <h2 id="sprout-title" lang={card.locale}>{card.conclusion}</h2>
       {load === 'waiting' && <p role="status">{en ? 'Turning the card over…' : '等一下，卡片翻过来了……'}</p>}
       {load === 'error' && <p role="status">{en ? 'This sprout is quiet for now.' : '这颗芽暂时没话说。'}{' '}
@@ -125,6 +125,8 @@ export function Planet({items,locale,initial,unavailable,prologue = false}: {
           {card.translated && <a href={source + '?view=original'}>{en ? 'View original' : '看原文'}</a>}
         </div>}
       </>}
+      {prologue && <button className="prologue-card-close" type="button" onClick={closeCard}
+        aria-label={en ? 'Close the theory' : '合上歪理卡'}>{en ? 'Close' : '收起'} <span aria-hidden="true">×</span></button>}
     </article>
   </div>;
 }

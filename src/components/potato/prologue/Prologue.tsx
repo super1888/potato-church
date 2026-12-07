@@ -8,6 +8,11 @@ import styles from './prologue.module.css';
 const art = '/art/prologue/';
 const cast = ['fingerling','pip','sweet'] as const;
 const reduceMotion = '(prefers-reduced-motion: reduce)';
+const reactions = [
+  ['rotate(-5deg)','rotate(1.5deg)'],
+  ['scaleY(.89)','translateY(-2.2%) scaleY(1.03)'],
+  ['rotate(5deg)','rotate(-2.5deg)'],
+];
 
 function Questions({locale}: {locale: 'en'|'zh'}) {
   const en = locale === 'en';
@@ -23,14 +28,15 @@ function Questions({locale}: {locale: 'en'|'zh'}) {
     for (const actor of [god,speaker]) actor?.getAnimations().forEach(animation => animation.cancel());
     speaker?.animate([
       {transform:'none'},
-      {transform:'translateY(-2.5%) rotate(-1deg)',offset:.48},
+      {transform:reactions[index][0],offset:.34},
+      {transform:reactions[index][1],offset:.60},
       {transform:'none'},
-    ],{duration:440,easing:'ease-in-out'});
+    ],{duration:490,easing:'ease-in-out'});
     god?.animate([
       {transform:'none'},
-      {transform:'translateY(1%) rotate(-1.7deg)',offset:.58},
+      {transform:'translate(-.35%, 1.3%) rotate(-2.3deg)',offset:.62},
       {transform:'none'},
-    ],{duration:650,easing:'ease-in-out'});
+    ],{duration:660,easing:'ease-in-out'});
   }
 
   return <div ref={controls} className={styles.dialogue}>
@@ -141,7 +147,8 @@ export function Prologue({locale,items,initial,unavailable}: {
               <img className={styles.mound} data-art="mound" alt="" draggable={false}/>
               <div className={styles.godReveal}>
                 <div className={styles.godRise}>
-                  <img data-art="god" data-prologue-nod alt="" draggable={false}/>
+                  <img data-art="god" alt="" draggable={false}/>
+                  <img className={styles.godFace} data-art="god" data-prologue-nod alt="" draggable={false}/>
                 </div>
               </div>
               {cast.map((name,index) => <div key={name} className={styles.sprouting} data-rising={index}>
@@ -158,7 +165,7 @@ export function Prologue({locale,items,initial,unavailable}: {
       <section id="orbit" className={styles.orbit} aria-labelledby="prologue-title">
         <div className={styles.beat}>
           <div className={styles.projection}>
-            <img ref={poster} className={styles.poster} src={art + 'orbit.webp'} alt=""
+            <img ref={poster} className={styles.poster} src={art + 'orbital-still.webp'} alt=""
               width={1672} height={941} fetchPriority="high" draggable={false}/>
             <Planet prologue items={items} locale={locale} initial={initial} unavailable={unavailable}/>
           </div>
@@ -167,7 +174,8 @@ export function Prologue({locale,items,initial,unavailable}: {
             '一颗大土豆悬在星空里。每个发亮的芽点都有一条可以打开的歪理。'}</p>
           <div className={styles.title}>
             <h1 id="prologue-title">{en ? 'Everything is a potato.' : '万物皆是土豆。'}</h1>
-            <a href="#descent" className={styles.follow}>{en ? 'Follow the sprout' : '跟着这颗芽'} <span aria-hidden="true">↓</span></a>
+            <span className={styles.discovery}>{en ? 'Touch a sprout' : '碰一碰芽'}</span>
+            <a href="#descent" className={styles.follow}>{en ? 'Dive below' : '往下飞'} <span aria-hidden="true">↓</span></a>
           </div>
         </div>
       </section>

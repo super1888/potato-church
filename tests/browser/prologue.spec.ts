@@ -5,6 +5,41 @@ import {fitsViewport, origin, test} from './support';
 
 test.use({launchOptions:{args:['--enable-unsafe-swiftshader'],ignoreDefaultArgs:['--disable-back-forward-cache']}});
 
+test('芽的位置随立体星球转动，悬停时停稳并展开无框歪理', async ({page}) => {
+  await page.goto('/zh?preview=prologue');
+  await expect(page.locator('[data-prologue]')).toHaveAttribute('data-prologue-motion','moving');
+  const sprout = page.getByRole('button',{name:/芽点 1/});
+  const position = () => sprout.evaluate(button => [
+    Number.parseFloat(button.style.getPropertyValue('--pin-x')),
+    Number.parseFloat(button.style.getPropertyValue('--pin-y')),
+  ]);
+  const before = await position();
+  await page.mouse.move(35,150);
+  await expect.poll(async () => {
+    const after = await position();
+    return Math.hypot(after[0] - before[0],after[1] - before[1]);
+  }).toBeGreaterThan(.25);
+
+  await sprout.hover({force:true});
+  await expect(sprout).toHaveAttribute('data-prologue-engaged','true');
+  const whisper = sprout.locator('.prologue-whisper');
+  await expect(whisper).toBeVisible();
+  await expect(whisper).toHaveCSS('opacity','1');
+  await expect(sprout.locator('.prologue-spark')).toBeHidden();
+  const held = await position();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await position()).toEqual(held);
+
+  await sprout.click();
+  const reading = page.getByTestId('featured-card');
+  await expect(reading).toBeFocused();
+  await expect(reading).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(whisper).toBeHidden();
+  await reading.press('Escape');
+  await expect(reading).toBeHidden();
+  await expect(sprout).toBeFocused();
+});
+
 test('一张舞台跟随滚动穿云落地，可回看、点芽和提问', async ({page}) => {
   await page.goto('/zh?preview=prologue');
   const stage = page.locator('[data-prologue]');
