@@ -4,6 +4,7 @@ import {
 } from 'three';
 import {createPlanetModel} from './planet-model';
 import {orbitArt} from './orbit-art';
+import {createPlotTimeline} from './plot-timeline';
 
 const art = '/art/prologue/';
 const aspect = orbitArt.width / orbitArt.height;
@@ -110,6 +111,7 @@ export async function mountPrologue(
 
   const projected = new Vector3();
   const target = new Vector3();
+  const plot = createPlotTimeline(root);
   const pivotY = globe.model.position.y;
   let pointer = 0;
   let pointerY = 0;
@@ -120,11 +122,12 @@ export async function mountPrologue(
   let roll = 0;
   let bob = 0;
   let frame = 0;
-  let lastProgress = -1;
+  let lastDistance = -1;
   let lastShot = '';
   let lastLook = 0;
   let needsPaint = true;
   let disposed = false;
+  let aftermath = {sky:0,framing:{scale:1,x:0,y:0}};
   const startTime = performance.now();
 
   function queue() {
@@ -136,18 +139,23 @@ export async function mountPrologue(
     const bounds = track!.getBoundingClientRect();
     const visible = bounds.top < innerHeight && bounds.bottom > 0;
     if (!visible) return;
-    const progress = clamp(-bounds.top / Math.max(1,bounds.height - view!.offsetHeight));
-    const orbit = progress < .55;
+    const distance = Math.max(0,-bounds.top);
+    const stageHeight = view!.offsetHeight;
+    const progress = clamp(distance / plot.openingLength(stageHeight));
+    const openingOrbit = progress < .55;
     look += (pointer - look) * .145;
     lookY += (pointerY - lookY) * .145;
     const adjusting = Math.abs(pointer - look) > .003 || Math.abs(pointerY - lookY) > .003;
-    const progressed = needsPaint || lastProgress !== progress;
-    if (!progressed && !orbit && !adjusting && Math.abs(look - lastLook) < .001) return;
+    const progressed = needsPaint || lastDistance !== distance;
+    if (!progressed && !openingOrbit && !adjusting && Math.abs(look - lastLook) < .001) return;
     needsPaint = false;
-    lastProgress = progress;
+    lastDistance = distance;
     lastLook = look;
+    if (progressed) aftermath = plot.paint(distance,stageHeight);
+    const returning = aftermath.sky > 0;
+    const orbit = openingOrbit || returning;
 
-    const shot = progress < .12 ? 'orbit' : progress < .29 ? 'descent'
+    const shot = returning ? 'return' : progress < .12 ? 'orbit' : progress < .29 ? 'descent'
       : progress < .59 ? 'clouds' : progress < .82 ? 'ground' : 'arrival';
     if (lastShot !== shot) {
       root.dataset.prologueShot = shot;
@@ -171,37 +179,42 @@ export async function mountPrologue(
       'ZYX',
     );
     globe.model.position.y = pivotY + bob*(1 - travel);
-    if (orbit) globe.move(seconds,controls,travel);
+    if (openingOrbit) globe.move(seconds,controls,travel);
     globe.model.updateMatrixWorld();
     globe.model.localToWorld(target.copy(globe.sockets[0]));
-    camera.zoom = orbit ? 1 + travel ** 2 * 11.2 : 1;
-    camera.position.x = orbit ? target.x * travel : 0;
-    camera.position.y = orbit ? target.y * travel : 0;
+    const climb = (1 - aftermath.sky)**2;
+    camera.zoom = returning ? 1 + climb*9 : openingOrbit ? 1 + travel ** 2 * 11.2 : 1;
+    const aim = returning ? climb : openingOrbit ? travel : 0;
+    camera.position.x = target.x * aim;
+    camera.position.y = target.y * aim;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
     const aperture = smooth(progress,.207,.503);
     const descent = smooth(progress,.345,.609);
-    const landScale = 1 + (1 - descent) * 2.55;
+    const landScale = aftermath.framing.scale + (1 - descent) * 2.55;
     const cloudPass = portion(progress,.265,.603);
+    const backThroughClouds = Math.sin(Math.PI*aftermath.sky);
     const bulge = Math.sin(Math.PI * portion(progress,.558,.695));
     projected.copy(target).project(camera);
-    const cloudX = orbit ? (1 + projected.x) * 50 : 51;
-    const cloudY = orbit ? (1 - projected.y) * 50 : 48;
+    const cloudX = openingOrbit ? (1 + projected.x) * 50 : 51;
+    const cloudY = openingOrbit ? (1 - projected.y) * 50 : 48;
+    if (progressed && returning) globe.model.localToWorld(projected.copy(globe.finaleSocket)).project(camera);
     if (progressed) view!.setAttribute('style',[
       '--atmosphere-w:' + (.2 + 165 * aperture) + '%',
       '--atmosphere-h:' + (.3 + 195 * aperture) + '%',
       '--atmosphere-x:' + cloudX + '%',
       '--atmosphere-y:' + cloudY + '%',
-      '--atmosphere-alpha:' + smooth(progress,.211,.312),
-      '--ground-tint:' + (smooth(progress,.43,.64) * 100) + '%',
+      '--atmosphere-alpha:' + (smooth(progress,.211,.312)*(1 - smooth(aftermath.sky,.08,.95))),
+      '--ground-tint:' + (smooth(progress,.43,.64) * (1 - aftermath.sky) * 100) + '%',
+      '--land-fill:' + (smooth(progress,.334,.6) * (1 - smooth(aftermath.sky,.1,.95))),
       '--land-scale:' + landScale,
-      '--land-x:' + ((1 - descent) * landScale * 8.5) + '%',
-      '--land-y:' + ((1 - descent) * landScale * 29) + '%',
-      '--cloud-alpha:' + (Math.sin(Math.PI * cloudPass) * .64),
-      '--cloud-scale:' + (1.05 + cloudPass * 1.9),
+      '--land-x:' + ((1 - descent) * landScale * 8.5 + aftermath.framing.x) + '%',
+      '--land-y:' + ((1 - descent) * landScale * 29 + aftermath.framing.y) + '%',
+      '--cloud-alpha:' + Math.max(Math.sin(Math.PI * cloudPass) * .64,backThroughClouds*.78),
+      '--cloud-scale:' + (1.05 + cloudPass * 1.9 - aftermath.sky*.78),
       '--cloud-x:' + (-cloudPass * 12) + '%',
-      '--cloud-y:' + (-cloudPass * 30) + '%',
+      '--cloud-y:' + (-cloudPass * 30 + aftermath.sky*64) + '%',
       '--mound-alpha:' + bulge,
       '--mound-y:' + (-bulge * 4.8) + '%',
       '--mound-scale:' + (1 + bulge * .28),
@@ -209,8 +222,14 @@ export async function mountPrologue(
       '--fingerling-y:' + ((1 - rise(progress,.735,.775)) * 18) + '%',
       '--pip-y:' + ((1 - rise(progress,.762,.805)) * 17) + '%',
       '--sweet-y:' + ((1 - rise(progress,.791,.832)) * 20) + '%',
+      '--seed-x:' + ((1 + projected.x) * 50) + '%',
+      '--seed-y:' + ((1 - projected.y) * 50) + '%',
     ].join(';'));
-    if (!orbit) view!.style.setProperty('--god-gaze',(smooth(progress,.72,.83) * look * .86) + 'deg');
+    if (!orbit) {
+      const gaze = smooth(progress,.72,.83) * look;
+      view!.style.setProperty('--god-gaze',(gaze*.86) + 'deg');
+      view!.style.setProperty('--cast-gaze',String(gaze));
+    }
     if (progressed) {
       root.style.setProperty('--orbit-hud',String(1 - smooth(progress,.07,.21)));
       root.style.setProperty('--first-question',String(smooth(progress,.772,.817)));
@@ -244,7 +263,7 @@ export async function mountPrologue(
     starlight.material.opacity = .21 + .22 * travel;
     starlight.position.x = -.012 * look * (1 - travel);
     renderer.render(scene,camera);
-    if (orbit || adjusting) queue();
+    if (openingOrbit || adjusting) queue();
   }
 
   function resize() {
@@ -298,6 +317,7 @@ export async function mountPrologue(
     root.style.removeProperty('--first-question');
     root.style.removeProperty('--second-question');
     root.style.removeProperty('--third-question');
+    plot.dispose();
     for (const control of controls) {
       control.style.removeProperty('--pin-x');
       control.style.removeProperty('--pin-y');

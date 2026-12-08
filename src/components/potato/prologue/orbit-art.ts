@@ -2,6 +2,7 @@ export const orbitArt = {
   width: 1672,
   height: 941,
   poster: '/art/prologue/orbit.webp',
+  finaleBud: [1050,423],
   // Center and local paint radius, measured on the original orbital painting.
   buds: [
     [854,288,30,36],

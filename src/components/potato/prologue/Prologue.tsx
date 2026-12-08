@@ -1,19 +1,18 @@
 'use client';
 
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Planet,type SproutWork} from '../Planet';
 import {useGodQuestions} from '../useGodQuestions';
+import {usePotatoGrowth} from '../usePotatoGrowth';
+import {useTheoryCard} from '../useTheoryCard';
+import {Continuation,PlotArt} from './Continuation';
 import {orbitArt} from './orbit-art';
+import {nodOnStage,reactOnStage} from './stage-reactions';
 import styles from './prologue.module.css';
 
 const art = '/art/prologue/';
 const cast = ['fingerling','pip','sweet'] as const;
 const reduceMotion = '(prefers-reduced-motion: reduce)';
-const reactions = [
-  ['rotate(-5deg)','rotate(1.5deg)'],
-  ['scaleY(.89)','translateY(-2.2%) scaleY(1.03)'],
-  ['rotate(5deg)','rotate(-2.5deg)'],
-];
 
 function Questions({locale}: {locale: 'en'|'zh'}) {
   const en = locale === 'en';
@@ -23,21 +22,8 @@ function Questions({locale}: {locale: 'en'|'zh'}) {
   function ask(index: number) {
     speech.ask(index);
     const stage = controls.current?.closest('[data-prologue]');
-    if (stage?.getAttribute('data-prologue-motion') !== 'moving') return;
-    const god = stage.querySelector<HTMLElement>('[data-prologue-nod]');
-    const speaker = stage.querySelector<HTMLElement>('[data-prologue-actor="' + index + '"]');
-    for (const actor of [god,speaker]) actor?.getAnimations().forEach(animation => animation.cancel());
-    speaker?.animate([
-      {transform:'none'},
-      {transform:reactions[index][0],offset:.34},
-      {transform:reactions[index][1],offset:.60},
-      {transform:'none'},
-    ],{duration:490,easing:'ease-in-out'});
-    god?.animate([
-      {transform:'none'},
-      {transform:'translate(-.35%, 1.3%) rotate(-2.3deg)',offset:.62},
-      {transform:'none'},
-    ],{duration:660,easing:'ease-in-out'});
+    reactOnStage(stage,index);
+    nodOnStage(stage);
   }
 
   return <div ref={controls} className={styles.dialogue}>
@@ -57,19 +43,23 @@ function Questions({locale}: {locale: 'en'|'zh'}) {
           <span>{en ? 'Potato God · AI-generated script' : '土豆之神 · AI 生成的预写台词'}</span>
         </div>}
       </div>
-      <button className={styles.rotateQuestions} type="button" onClick={speech.next}>
-        {en ? 'New questions' : '换三个问题'}
-      </button>
+      <div className={styles.questionActions}>
+        <button type="button" onClick={speech.next}>{en ? 'New questions' : '换三个问题'}</button>
+        <a href="#catch">{en ? 'Catch the card' : '接住卡片'} <span aria-hidden="true">↓</span></a>
+      </div>
     </div>
   </div>;
 }
 
-export function Prologue({locale,items,initial,unavailable}: {
-  locale:'zh'|'en'; items:SproutWork[]; initial?:string; unavailable:boolean;
+export function Prologue({locale,items,initial,unavailable,ranks,signedIn}: {
+  locale:'zh'|'en'; items:SproutWork[]; initial?:string; unavailable:boolean; ranks:string[]; signedIn:boolean;
 }) {
   const en = locale === 'en';
   const root = useRef<HTMLElement>(null);
   const poster = useRef<HTMLImageElement>(null);
+  const card = useTheoryCard(locale,true);
+  const growth = usePotatoGrowth(ranks.length);
+  const [potOpen,setPotOpen] = useState(false);
 
   useEffect(() => {
     if (!root.current) return;
@@ -161,6 +151,7 @@ export function Prologue({locale,items,initial,unavailable}: {
             <img className={styles.cloudVeil} data-art="clouds" alt="" draggable={false}/>
           </div>
         </div>
+        <PlotArt card={card} open={potOpen} level={growth.level} locale={locale}/>
       </div>
 
       <section id="orbit" className={styles.orbit} aria-labelledby="prologue-title">
@@ -203,6 +194,8 @@ export function Prologue({locale,items,initial,unavailable}: {
           <Questions locale={locale}/>
         </div>
       </section>
+      <Continuation locale={locale} card={card} growth={growth} open={potOpen} ranks={ranks} signedIn={signedIn}
+        togglePot={() => setPotOpen(open => !open)}/>
     </div>
     <footer className={styles.footer}>
       <a href="#orbit">{en ? 'Back to space' : '回到太空'} <span aria-hidden="true">↑</span></a>

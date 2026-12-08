@@ -49,11 +49,13 @@ export function createPlanetModel(texture: Texture,compact:boolean) {
   for (let index=0;index<vertices.count;index++) {
     vertices.setZ(index,relief(vertices.getX(index),vertices.getY(index)));
   }
-  const sockets = buds.map(([x,y]) => {
+  function socketAt(x:number,y:number) {
     const horizontal = (x - width / 2) / height - center.x;
     const vertical = .5 - y / height - center.y;
     return new Vector3(horizontal,vertical,relief(horizontal,vertical));
-  });
+  }
+  const sockets = buds.map(([x,y]) => socketAt(x,y));
+  const finaleSocket = socketAt(...orbitArt.finaleBud);
   const zones = buds.map(([x,y,radiusX,radiusY]) => new Vector4(x/width,1-y/height,radiusX/width,radiusY/height));
   const uniforms = {
     painting:{value:texture},
@@ -90,5 +92,5 @@ export function createPlanetModel(texture: Texture,compact:boolean) {
     material.dispose();
   }
 
-  return {model,sockets,move,dispose};
+  return {model,sockets,finaleSocket,move,dispose};
 }

@@ -66,14 +66,15 @@ export default async function Home({params,searchParams}: {
     locale, translated:en, sample:true,
   }));
   const selected = items.find(item => item.id === eye);
+  const ranks = Array.from({length:10},(_,index) => contributionTitle(index + 1,locale));
   if (preview === 'prologue') {
     return <>
       <RecheckPublicHistory/>
-      <Prologue locale={locale} items={items} initial={selected?.id} unavailable={read === null}/>
+      <Prologue locale={locale} items={items} initial={selected?.id} unavailable={read === null}
+        ranks={ranks} signedIn={Boolean(account)}/>
     </>;
   }
   const languageSuffix = selected ? '?eye=' + selected.id : '';
-  const ranks = Array.from({length:10},(_,index) => contributionTitle(index + 1,locale));
 
   return <div className="spud-story">
     <StoryMotion/>
