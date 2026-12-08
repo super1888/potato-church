@@ -1,0 +1,320 @@
+{
+  "sourceCommit": "f309bdd16656f3f97e9784f76007094d2a3ef26a",
+  "limit": 150000,
+  "browser": "158.0.8127.108",
+  "method": "Fresh Chrome contexts with no cookies or Vercel bypass. Cache disabled. Encoded response sizes with gzip estimate for inline scripts.",
+  "visits": [
+    {
+      "locale": "zh",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/zh?preview=prologue",
+      "status": 200,
+      "redirects": 0,
+      "totalBytes": 125548,
+      "inlineBytes": 2265,
+      "lazyBytes": 147099,
+      "firstPaint": 1892,
+      "sceneRequested": 2417.800000190735,
+      "sceneReady": 3773.9000000953674,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/webpack-55c3d477c377ac6e.js",
+          "bytes": 2156,
+          "started": 1274.0999999046326,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "started": 1274.0999999046326,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "started": 1274.0999999046326,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-491ae688f251b0f7.js",
+          "bytes": 2557,
+          "started": 1274.2000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "started": 1274.2000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/page-815992592d06c742.js",
+          "bytes": 15948,
+          "started": 1274.2000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "started": 1817.7000002861023,
+          "status": 204
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493,
+          "started": 2418.2000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343,
+          "started": 2418.4000000953674,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263,
+          "started": 2418.4000000953674,
+          "status": 200
+        }
+      ],
+      "lazyFiles": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263
+        }
+      ],
+      "verified": [
+        "no cookies or protection bypass",
+        "sprout and frameless theory",
+        "opening through arrival",
+        "Q&A",
+        "theory card flip and PNG",
+        "carry subject into dialogue",
+        "pot lid",
+        "rank 10",
+        "return sprout and guest CTA",
+        "footer"
+      ]
+    },
+    {
+      "locale": "en",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/en?preview=prologue",
+      "status": 200,
+      "redirects": 0,
+      "totalBytes": 125359,
+      "inlineBytes": 2076,
+      "lazyBytes": 147099,
+      "firstPaint": 1172,
+      "sceneRequested": 1506.8000001907349,
+      "sceneReady": 2503.5,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/webpack-55c3d477c377ac6e.js",
+          "bytes": 2156,
+          "started": 952.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "started": 952.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "started": 952.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "started": 952.6000003814697,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/page-815992592d06c742.js",
+          "bytes": 15948,
+          "started": 952.7000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-491ae688f251b0f7.js",
+          "bytes": 2557,
+          "started": 952.7000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "started": 1246.6000003814697,
+          "status": 204
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493,
+          "started": 1507.3000001907349,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343,
+          "started": 1507.3000001907349,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263,
+          "started": 1507.4000000953674,
+          "status": 200
+        }
+      ],
+      "lazyFiles": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263
+        }
+      ],
+      "verified": [
+        "no cookies or protection bypass",
+        "sprout and frameless theory",
+        "opening through arrival",
+        "Q&A",
+        "theory card flip and PNG",
+        "carry subject into dialogue",
+        "pot lid",
+        "rank 10",
+        "return sprout and guest CTA",
+        "footer"
+      ]
+    },
+    {
+      "locale": "zh",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/zh?preview=prologue",
+      "status": 200,
+      "redirects": 0,
+      "totalBytes": 125548,
+      "inlineBytes": 2265,
+      "lazyBytes": 147099,
+      "firstPaint": 896,
+      "sceneRequested": 997.6000003814697,
+      "sceneReady": 2129.800000190735,
+      "scripts": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/webpack-55c3d477c377ac6e.js",
+          "bytes": 2156,
+          "started": 456.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js",
+          "bytes": 55631,
+          "started": 456.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js",
+          "bytes": 46431,
+          "started": 456.5,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/main-app-5eb0d9c55a395822.js",
+          "bytes": 560,
+          "started": 456.6000003814697,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/layout-491ae688f251b0f7.js",
+          "bytes": 2557,
+          "started": 456.7000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/app/%5Blocale%5D/page-815992592d06c742.js",
+          "bytes": 15948,
+          "started": 456.7000002861023,
+          "status": 200
+        },
+        {
+          "url": "https://vercel.live/_next-live/feedback/feedback.js",
+          "bytes": 0,
+          "started": 881.8000001907349,
+          "status": 204
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493,
+          "started": 998,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343,
+          "started": 998.1000003814697,
+          "status": 200
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263,
+          "started": 998.3000001907349,
+          "status": 200
+        }
+      ],
+      "lazyFiles": [
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/bd904a5c.da908aac447ef807.js",
+          "bytes": 57493
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/b536a0f1.0cc2749a7af2d20f.js",
+          "bytes": 84343
+        },
+        {
+          "url": "https://potato-church-character-review-hwtods7fn-super-f41d.vercel.app/_next/static/chunks/3733.e580aa30b32c0ff9.js",
+          "bytes": 5263
+        }
+      ],
+      "verified": [
+        "no cookies or protection bypass",
+        "sprout and frameless theory",
+        "opening through arrival",
+        "Q&A",
+        "theory card flip and PNG",
+        "carry subject into dialogue",
+        "pot lid",
+        "rank 10",
+        "return sprout and guest CTA",
+        "footer"
+      ]
+    }
+  ]
+}
